@@ -228,7 +228,34 @@ npm install
 
 ---
 
-### 4. 启动服务
+### 4. 初始化角色账号
+
+首次拉取代码后，在 `server` 目录执行一次：
+
+```bash
+cd server
+npm run seed:users
+```
+
+脚本会创建以下开发账号：
+
+| 角色 | 用户名 | 默认密码 | 后台权限 |
+|---|---|---|---|
+| 管理员 | `admin-local-test` | `000000` | 完整后台权限，可启用/禁用普通用户 |
+| 运营人员 | `manager` | `Manager@123456` | 后台只读，可查看用户与统计 |
+| 普通用户 | `a` | `000000` | 仅学习平台，不能进入后台 |
+
+如果账号已经存在但密码不对，执行：
+
+```bash
+npm run seed:users:reset
+```
+
+> 以上密码只用于本地开发。生产环境请通过 `SEED_ADMIN_PASSWORD`、`SEED_MANAGER_PASSWORD`、`SEED_USER_PASSWORD` 覆盖，并执行 `npm run seed:users:reset -- --allow-production`。
+
+---
+
+### 5. 启动服务
 
 打开两个终端窗口分别运行：
 
