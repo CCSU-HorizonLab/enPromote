@@ -101,7 +101,7 @@
           <div class="track-header">
             <div class="track-badge-tag">模块 A · 基础梯级训练</div>
             <h3>5 关能力层层筑基</h3>
-            <p>词汇记忆 $\rightarrow$ 拼写查漏 $\rightarrow$ 听力阶梯 $\rightarrow$ AI 语用 $\rightarrow$ 礼宾部热身</p>
+            <p>词汇记忆 → 拼写查漏 → 听力阶梯 → AI 语用 → 礼宾部热身</p>
           </div>
 
           <div class="step-nodes-chain">
