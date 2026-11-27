@@ -80,6 +80,28 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 ---
 
+### 步骤 3（首次部署）：手动初始化角色账号
+Docker 默认启动的是空数据库，且因容器处于 `NODE_ENV=production`，不会自动创建演示账号。首次部署需要初始化管理员/运营/测试账号（`admin-local-test` / `manager` / `a`）时，请按以下任一方式手动执行一次幂等脚本：
+
+- **方式 A：通过 `.env` 配置并执行**
+  先在根目录 `.env` 中填好 `SEED_ADMIN_PASSWORD`、`SEED_MANAGER_PASSWORD`、`SEED_USER_PASSWORD`（若容器已运行需先执行 `docker compose up -d` 让新环境变量生效），再运行：
+  ```bash
+  docker exec -it enpromote-server node scripts/seedUsers.js --allow-production
+  ```
+
+- **方式 B：仅本次临时传入密码（不把密码留在 `.env` 中，也无需重建容器）**
+  ```bash
+  docker exec -it \
+    -e SEED_ADMIN_PASSWORD="你的管理员密码" \
+    -e SEED_MANAGER_PASSWORD="你的运营密码" \
+    -e SEED_USER_PASSWORD="你的普通用户密码" \
+    enpromote-server node scripts/seedUsers.js --allow-production
+  ```
+
+> 若后续需要把已有角色账号的状态修正并重置为当前密码，可在上述命令末尾追加 `--reset-password --force`。
+
+---
+
 ## 🛠️ 常用运维指令
 
 ### 1. 查看容器运行状态
