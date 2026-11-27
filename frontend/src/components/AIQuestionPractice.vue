@@ -479,7 +479,7 @@ const generateQuestions = async () => {
       body: JSON.stringify({
         chapter: props.positionType || 'A',
         level: 4,
-        aiProvider: 'aliyun'
+        aiProvider: 'huawei'
       })
     })
 
@@ -487,7 +487,7 @@ const generateQuestions = async () => {
     const isSuccess = Boolean(data && (data.success === true || data.code === 200 || data.code === 'SUCCESS'))
 
     if (isSuccess) {
-      // 处理阿里云百炼返回的数据结构
+      // 处理华为云 MaaS DeepSeek 返回的数据结构
       audioScript.value = ''
       
       // 根据题目类型处理数据

@@ -72,9 +72,11 @@ services:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - SESSION_SECRET=${SESSION_SECRET:-enpromote_super_secret_session_key_2026}
-      # AI 模型服务密钥（可从 .env 自动继承）
-      - AI_BASE_URL=${AI_BASE_URL:-https://api.deepseek.com}
+      # AI 模型服务（华为云 MaaS DeepSeek，可从 .env 自动继承）
+      - AI_BASE_URL=${AI_BASE_URL:-https://api.modelarts-maas.com/openai/v1}
       - AI_API_KEY=${AI_API_KEY:-}
+      - AI_MODEL=${AI_MODEL:-deepseek-v4.1-flash-1017}
+      - AI_THINKING=${AI_THINKING:-false}
       - ALIYUN_API_KEY=${ALIYUN_API_KEY:-}
       - GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY:-}
     ports:
