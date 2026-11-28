@@ -5,8 +5,8 @@ const UserWord = require('../modules/UserWord');
 const Word = require('../modules/Word');
 const User = require('../modules/User');
 const { OpenAI } = require('openai');
-const { apiKey, baseUrl } = require('../config/serve');
 const aliyunConfig = require('../config/aliyun');
+const { aiClient, buildChatRequest } = require('../config/ai');
 const { logger } = require('../utils/logger');
 const { getSceneWordBank } = require('../config/sceneVocabularies');
 const { ensureSceneWordDoc } = require('../utils/sceneWordSync');
@@ -69,13 +69,7 @@ function validateAndFixCorrectAnswer(correctAnswer, options) {
   return correctAnswer;
 }
 
-// DeepSeek AI客户端
-const deepseekClient = new OpenAI({
-  baseURL: baseUrl,
-  apiKey
-});
-
-// 阿里云百炼客户端
+// 阿里云百炼客户端（保留为可选回退；默认走华为云 MaaS DeepSeek）
 const aliyunClient = new OpenAI({
   baseURL: aliyunConfig.endpoint,
   apiKey: aliyunConfig.apiKey,
@@ -278,13 +272,17 @@ router.post('/generate', async (req, res) => {
       });
     }
 
-    const { chapter = 'A', level = 4, aiProvider = 'deepseek' } = req.body;
+    const { chapter = 'A', level = 4, aiProvider = 'huawei' } = req.body;
 
-    // 验证AI提供商
-    if (!['deepseek', 'aliyun'].includes(aiProvider)) {
+    // 默认走华为云 MaaS DeepSeek；deepseek 为旧前端传参，按 huawei 处理；aliyun 仅作可选回退
+    const normalizedProvider = String(aiProvider || 'huawei').toLowerCase() === 'deepseek'
+      ? 'huawei'
+      : String(aiProvider || 'huawei').toLowerCase();
+
+    if (!['huawei', 'aliyun'].includes(normalizedProvider)) {
       return res.json({
         code: 400,
-        message: '无效的AI提供商，请选择 deepseek 或 aliyun'
+        message: '无效的AI提供商，请选择 huawei 或 aliyun'
       });
     }
 
@@ -372,25 +370,32 @@ router.post('/generate', async (req, res) => {
     let prompt = LEVEL_4_PROMPT_TEMPLATE(chapter, scenario, validWordList);
     prompt += '\n\nIMPORTANT: Do not generate translation, writing, or listening_comprehension questions. Only generate multiple_choice, fill_in_blank, scenario_dialogue, cloze_test, and true_false.';
 
-    logger.info(`生成第四关题目 - 用户: ${userid}, 章节: ${chapter}, 单词数: ${validWordList.length}, AI提供商: ${aiProvider}`);
+    logger.info(`生成第四关题目 - 用户: ${userid}, 章节: ${chapter}, 单词数: ${validWordList.length}, AI提供商: ${normalizedProvider}`);
 
-    // 根据提供商选择AI客户端和模型
-    const client = aiProvider === 'aliyun' ? aliyunClient : deepseekClient;
-    const model = aiProvider === 'aliyun' ? aliyunConfig.defaultModel : 'deepseek-chat';
-
-    // 调用AI生成题目
-    const completion = await client.chat.completions.create({
+    const chatParams = {
       messages: [
-        { role: 'system', content: prompt }
+        { role: 'system', content: prompt },
+        { role: 'user', content: '请按系统要求开始生成题目，只输出 JSON 对象。' }
       ],
-      model: model,
       stream: false,
-      max_tokens: 4096,  // 限制最大token数，避免生成过长内容
+      max_tokens: normalizedProvider === 'aliyun' ? 4096 : 8192,  // 华为云 DeepSeek 深度思考 token 也计入该上限，留足余量避免 JSON 被截断
       temperature: 0.6,  // 控制随机性，0.0-1.0之间，值越高越随机（降低以提高稳定性）
-      top_p: 0.9,       // 控制多样性，0.0-1.0之间
-      presence_penalty: 0.3,  // 鼓励话题多样性
-      frequency_penalty: 0.3  // 减少重复内容
-    });
+      top_p: 0.9       // 控制多样性，0.0-1.0之间
+    };
+
+    // 华为云 DeepSeek-V4.1-Flash 不支持 frequency_penalty / presence_penalty，仅百炼回退时保留
+    if (normalizedProvider === 'aliyun') {
+      chatParams.presence_penalty = 0.3;
+      chatParams.frequency_penalty = 0.3;
+    }
+
+    // 调用AI生成题目（默认华为云 MaaS DeepSeek，可选回退阿里云百炼）
+    const completion = normalizedProvider === 'aliyun'
+      ? await aliyunClient.chat.completions.create({
+        ...chatParams,
+        model: aliyunConfig.defaultModel
+      })
+      : await aiClient.chat.completions.create(buildChatRequest(chatParams));
 
     let aiResponse = completion.choices[0].message.content;
 

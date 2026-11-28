@@ -51,7 +51,7 @@ function generateChapterQuestions(data: AIQuestionParams & { aiProvider?: string
     return request.post('/question/generate', {
         chapter: data.chapter,
         level: 4, // 固定为第四关
-        aiProvider: data.aiProvider || 'aliyun' // 默认使用阿里云百炼
+        aiProvider: data.aiProvider || 'huawei' // 默认使用华为云 MaaS DeepSeek
     });
 }
 

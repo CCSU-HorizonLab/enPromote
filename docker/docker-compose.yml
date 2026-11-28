@@ -17,7 +17,7 @@ services:
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping')\" || exit 1"]
+      test: [ "CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping')\" || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -38,7 +38,7 @@ services:
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -81,7 +81,7 @@ services:
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3000/', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\""]
+      test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3000/', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\"" ]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -104,7 +104,7 @@ services:
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/healthz || exit 1"]
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:80/healthz || exit 1" ]
       interval: 20s
       timeout: 5s
       retries: 3

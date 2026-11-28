@@ -1,17 +1,6 @@
-
 const express = require('express');
 const router = express.Router();
-const OpenAI = require('openai');
-const aliyunConfig = require('../config/aliyun');
-
-// 初始化阿里云百炼客户端
-const aliyunClient = new OpenAI({
-  baseURL: aliyunConfig.endpoint,
-  apiKey: aliyunConfig.apiKey,
-  defaultHeaders: {
-    'X-DashScope-SSE': 'disable'  // 禁用SSE流式响应
-  }
-});
+const { aiClient, buildChatRequest } = require('../config/ai');
 
 /**
  * 生成听力材料和问题
@@ -71,9 +60,8 @@ router.post('/generate', async (req, res) => {
   ]
 }`;
 
-    // 调用阿里云百炼API
-    const completion = await aliyunClient.chat.completions.create({
-      model: aliyunConfig.defaultModel,
+    // 调用华为云 MaaS DeepSeek API
+    const completion = await aiClient.chat.completions.create(buildChatRequest({
       messages: [
         {
           role: 'system',
@@ -86,7 +74,7 @@ router.post('/generate', async (req, res) => {
       ],
       temperature: 0.7,
       max_tokens: 2000
-    });
+    }));
 
     // 解析AI返回的JSON
     let listeningContent;
