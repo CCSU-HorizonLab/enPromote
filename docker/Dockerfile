@@ -3,8 +3,17 @@
 # ==========================================
 FROM node:20-bookworm-slim AS base
 
-# 设置国内 Debian 镜像源（如需）与构建原生模块基础依赖（用于适配 bcrypt C++ 编译）
-RUN apt-get update && apt-get install -y --no-install-recommends \
+ARG APT_MIRROR=mirrors.aliyun.com
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+
+# 切换国内 Debian 镜像源并安装构建原生模块基础依赖（用于适配 bcrypt C++ 编译）
+RUN set -eux; \
+    for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do \
+      if [ -f "$f" ]; then \
+        sed -i "s|deb.debian.org|${APT_MIRROR}|g; s|security.debian.org|${APT_MIRROR}|g" "$f"; \
+      fi; \
+    done; \
+    apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     make \
     g++ \
@@ -12,8 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# 启用 Corepack 并准备 pnpm
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# 安装 pnpm 并配置国内 npm 镜像源
+RUN npm install -g pnpm --registry="${NPM_REGISTRY}" && pnpm config set registry "${NPM_REGISTRY}"
 
 WORKDIR /app/server
 

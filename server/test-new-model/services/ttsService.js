@@ -1,16 +1,16 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '../../../server/.env') });
 const { ProxyAgent, fetch, setGlobalDispatcher } = require('undici');
+const { getProxyUrl } = require('../../config/serve');
 
-// 配置代理 (确保国内网络可访问 Google API)
-const proxyHost = process.env.PROXY_HOST || '127.0.0.1';
-const proxyPort = process.env.PROXY_PORT || '7897';
-const proxyUrl = process.env.HTTPS_PROXY || process.env.HTTP_PROXY || `http://${proxyHost}:${proxyPort}`;
-
-try {
-  setGlobalDispatcher(new ProxyAgent(proxyUrl));
-} catch (e) {
-  console.warn('[TTS Service] Proxy setup warning:', e.message);
+// 仅在显式配置代理时启用 ProxyAgent，避免服务器/容器内无代理时误连本地端口
+const proxyUrl = getProxyUrl();
+if (proxyUrl) {
+  try {
+    setGlobalDispatcher(new ProxyAgent(proxyUrl));
+  } catch (e) {
+    console.warn('[TTS Service] Proxy setup warning:', e.message);
+  }
 }
 
 const TTS_MODEL = 'gemini-3.8-flash-lite-tts';

@@ -5,6 +5,18 @@ const dbUrl = process.env.DB_URL || 'mongodb://localhost:27017/EnglishMastery';
 const proxyurl = process.env.PROXY_HOST || '127.0.0.1';
 const proxyProt = parseInt(process.env.PROXY_PORT, 10) || 7897;
 
+// 仅在显式配置代理环境变量时返回代理地址，避免无代理的服务器/容器环境默认请求 127.0.0.1:7897
+function getProxyUrl() {
+  const explicit = (process.env.HTTPS_PROXY || process.env.HTTP_PROXY || '').trim();
+  if (explicit) return explicit;
+
+  const host = (process.env.PROXY_HOST || '').trim();
+  if (!host) return '';
+
+  const port = parseInt(process.env.PROXY_PORT, 10) || 7897;
+  return `http://${host}:${port}`;
+}
+
 const baseUrl = process.env.AI_BASE_URL || 'https://api.deepseek.com';
 const apiKey = process.env.AI_API_KEY || '';
 
@@ -35,6 +47,7 @@ module.exports = {
   dbUrl,
   proxyurl,
   proxyProt,
+  getProxyUrl,
   baseUrl,
   apiKey,
   aliyunBaseUrl,
