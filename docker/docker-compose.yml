@@ -71,24 +71,12 @@ services:
       - MONGO_URL=mongodb://mongodb:27017/session
       - REDIS_HOST=redis
       - REDIS_PORT=6379
-<<<<<<< HEAD
-||||||| be62374 (把ai改成华为云deepseek模型)
-      - SESSION_SECRET=${SESSION_SECRET:-enpromote_super_secret_session_key_2026}
-      # AI 模型服务（华为云 MaaS DeepSeek，可从 .env 自动继承）
-      - AI_BASE_URL=${AI_BASE_URL:-https://api.modelarts-maas.com/openai/v1}
-      - AI_API_KEY=${AI_API_KEY:-}
-      - AI_MODEL=${AI_MODEL:-deepseek-v4.1-flash-1017}
-      - AI_THINKING=${AI_THINKING:-false}
-      - ALIYUN_API_KEY=${ALIYUN_API_KEY:-}
-      - GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY:-}
-=======
       - SESSION_SECRET=${SESSION_SECRET:-enpromote_super_secret_session_key_2026}
       # AI 模型服务密钥（可从 .env 自动继承）
       - AI_BASE_URL=${AI_BASE_URL:-https://api.deepseek.com}
       - AI_API_KEY=${AI_API_KEY:-}
       - ALIYUN_API_KEY=${ALIYUN_API_KEY:-}
       - GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY:-}
->>>>>>> parent of be62374 (把ai改成华为云deepseek模型)
     ports:
       - "127.0.0.1:${SERVER_PORT:-3000}:3000"
     volumes:
