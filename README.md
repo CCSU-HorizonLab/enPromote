@@ -5,7 +5,7 @@
 **Next-Gen AI-Powered Immersive English Learning & Oral Assessment Platform**
 
 [![Vue 3](https://img.shields.io/badge/Vue-3.5+-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5.8+-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![Vite](https://img.shields.io/badge/Vite-6.2+-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/) [![Node.js](https://img.shields.io/badge/Node.js-18+-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![Express](https://img.shields.io/badge/Express-5.1+-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/) [![MongoDB](https://img.shields.io/badge/MongoDB-8.0+-47A248?style=flat-square&logo=mongodb&logoColor=white)](https://www.mongodb.com/) 
-[![Huawei Cloud MaaS](https://img.shields.io/badge/AI-Huawei%20Cloud%20MaaS%20DeepSeek-CF0A2C?style=flat-square)](https://www.huaweicloud.com/product/modelarts/studio.html)  [![iFlytek](https://img.shields.io/badge/ISE-iFlytek%20Speech-FF6B00?style=flat-square)](https://www.xfyun.cn/) [![License](https://img.shields.io/badge/License-ISC-green?style=flat-square)](LICENSE)
+[![DeepSeek](https://img.shields.io/badge/AI-DeepSeek%20%2F%20OpenAI-blue?style=flat-square&logo=openai&logoColor=white)](https://deepseek.com/)  [![iFlytek](https://img.shields.io/badge/ISE-iFlytek%20Speech-FF6B00?style=flat-square)](https://www.xfyun.cn/) [![License](https://img.shields.io/badge/License-ISC-green?style=flat-square)](LICENSE)
 
 <p align="center">
   <b>让背单词不再枯燥，用真实语境与 AI 交互重构语言学习全链路</b>
@@ -100,7 +100,7 @@
 
 <br/>
 
-* **动态难度拟合**：接入华为云 MaaS（ModelArts Studio）DeepSeek，结合用户当前记忆薄弱项，实时生成针对性练习题，杜绝死板题库。
+* **动态难度拟合**：接入 DeepSeek / 阿里百炼 DashScope，结合用户当前记忆薄弱项，实时生成针对性练习题，杜绝死板题库。
 * **高拟真情境会话**：内置多样化情景 Prompt 与角色人设，AI NPC 能够感知上下文语境，并校验用户是否正确使用了场景目标单词。
 * **即时会话复盘**：会话结束后对用户的语法表达、词汇恰当度进行细致复盘并打分。
 
@@ -152,7 +152,7 @@ enPromote/
 │   ├── config/                   # 服务与数据库连接配置
 │   ├── modules/                  # Mongoose 数据模型 (User, Word, Story 等)
 │   ├── router/                   # 业务路由切片 (auth, word, oral, story 等)
-│   ├── services/                 # 外部服务代理 (讯飞 ISE、华为云 MaaS DeepSeek)
+│   ├── services/                 # 外部服务代理 (讯飞 ISE、DeepSeek、阿里百炼)
 │   ├── utils/                    # 日志体系 (Winston)、统一缓存封装
 │   ├── word/                     # 词库静态资源与初始化脚本
 │   ├── app.js                    # 后端启动入口
@@ -197,15 +197,13 @@ HOST=localhost
 DB_URL=mongodb://localhost:27017/EnglishMastery
 SESSION_SECRET=your-secure-session-secret
 
-# 大语言模型配置 (华为云 MaaS DeepSeek / OpenAI 兼容协议)
-AI_BASE_URL=https://api.modelarts-maas.com/openai/v1
-AI_API_KEY=your_maas_api_key
-AI_MODEL=deepseek-v4.1-flash-1017
-AI_THINKING=false               # 关闭深度思考，对话和出题更快
+# 大语言模型配置 (DeepSeek / OpenAI 兼容协议)
+AI_BASE_URL=https://api.deepseek.com
+AI_API_KEY=your_deepseek_api_key
 
-# 可选回退：阿里云百炼（不配置则只使用华为云 MaaS）
-# ALIYUN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-# ALIYUN_API_KEY=your_dashscope_api_key
+# 阿里云百炼 (部分题目生成)
+ALIYUN_BASE_URL=https://dashscope.aliyuncs.com
+ALIYUN_API_KEY=your_dashscope_api_key
 
 # 口语评测引擎配置 (支持讯飞或本地 Mock)
 USE_MOCK_ISE=true               # 建议本地开发初期设为 true，无需申请讯飞账号

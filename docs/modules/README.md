@@ -29,8 +29,8 @@ WordWise是一个面向中文学习者的英语学习 Web 应用。项目以“�
 
 - MongoDB：用户、单词、学习记录、好友关系、AI 会话等业务数据
 - Redis：项目预留缓存能力
-- 华为云 MaaS（ModelArts Studio）DeepSeek：AI 对话、题目生成等能力
-- 阿里云百炼 DashScope：可选的题目生成回退
+- DeepSeek / OpenAI 兼容接口：AI 对话、题目生成等能力
+- 阿里云百炼 DashScope：部分 AI 题目生成场景
 - 科大讯飞 ISE 或 Mock ISE：口语评测
 
 ## 项目结构
@@ -95,13 +95,10 @@ PORT=3000
 HOST=localhost
 DB_URL=mongodb://localhost:27017/EnglishMastery
 SESSION_SECRET=your-session-secret
-AI_BASE_URL=https://api.modelarts-maas.com/openai/v1
-AI_API_KEY=your-maas-api-key
-AI_MODEL=deepseek-v4.1-flash-1017
-AI_THINKING=false
-# 可选回退
-# ALIYUN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-# ALIYUN_API_KEY=your-aliyun-key
+AI_BASE_URL=https://api.deepseek.com
+AI_API_KEY=your-api-key
+ALIYUN_BASE_URL=https://dashscope.aliyuncs.com
+ALIYUN_API_KEY=your-aliyun-key
 USE_MOCK_ISE=true
 ```
 

@@ -1,5 +1,11 @@
-const { createChatCompletion } = require('../config/ai');
+const OpenAI = require("openai");
+const { apiKey, baseUrl } = require('../config/serve');
 const storyAiPrompts = require('../ai/storyAiPrompts.json');
+
+const openai = new OpenAI({
+    baseURL: baseUrl,
+    apiKey
+});
 
 /**
  * 剧情模式AI服务
@@ -19,8 +25,9 @@ class StoryAiService {
                 { role: "user", content: userMessage }
             ];
 
-            const completion = await createChatCompletion({
+            const completion = await openai.chat.completions.create({
                 messages,
+                model: "qwen-turbo",
                 stream: true
             });
 
@@ -39,15 +46,15 @@ class StoryAiService {
             const prompt = storyAiPrompts.spelling;
             const systemPrompt = this.buildSystemPrompt(prompt, task);
 
-            const completion = await createChatCompletion({
+            const completion = await openai.chat.completions.create({
                 messages: [
                     { 
                         role: "system", 
                         content: systemPrompt + "\n\n请为以下单词生成拼写练习:\n" + 
                             task.requiredWords.join(", ")
-                    },
-                    { role: "user", content: "请按上述要求开始生成，只输出 JSON。" }
+                    }
                 ],
+                model: "qwen-turbo",
                 stream: false
             });
 
@@ -67,15 +74,15 @@ class StoryAiService {
             const prompt = storyAiPrompts.listening;
             const systemPrompt = this.buildSystemPrompt(prompt, task);
 
-            const completion = await createChatCompletion({
+            const completion = await openai.chat.completions.create({
                 messages: [
                     { 
                         role: "system", 
                         content: systemPrompt + "\n\n请生成听力材料,包含以下关键词:\n" + 
                             task.requiredWords.join(", ")
-                    },
-                    { role: "user", content: "请按上述要求开始生成，只输出 JSON。" }
+                    }
                 ],
+                model: "qwen-turbo",
                 stream: false
             });
 
@@ -95,15 +102,15 @@ class StoryAiService {
             const prompt = storyAiPrompts.reading;
             const systemPrompt = this.buildSystemPrompt(prompt, task);
 
-            const completion = await createChatCompletion({
+            const completion = await openai.chat.completions.create({
                 messages: [
                     { 
                         role: "system", 
                         content: systemPrompt + "\n\n请生成阅读材料,包含以下关键词:\n" + 
                             task.requiredWords.join(", ")
-                    },
-                    { role: "user", content: "请按上述要求开始生成，只输出 JSON。" }
+                    }
                 ],
+                model: "qwen-turbo",
                 stream: false
             });
 
@@ -123,14 +130,14 @@ class StoryAiService {
             const prompt = storyAiPrompts.feedback;
             const feedbackLevel = this.getFeedbackLevel(score);
 
-            const completion = await createChatCompletion({
+            const completion = await openai.chat.completions.create({
                 messages: [
                     { 
                         role: "system", 
                         content: `${prompt.system}\n\n任务类型: ${taskType}\n得分: ${score}\n用户表现: ${JSON.stringify(userPerformance)}`
-                    },
-                    { role: "user", content: "请根据上述要求给出反馈。" }
+                    }
                 ],
+                model: "qwen-turbo",
                 stream: false
             });
 
