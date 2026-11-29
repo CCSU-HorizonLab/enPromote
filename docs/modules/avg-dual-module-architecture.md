@@ -1,185 +1,144 @@
 # enPromote 双引擎架构白皮书：5+1 沉浸式情境闯关与语用博弈沙盘
 
-> **版本**：v4.0.0-Production Architecture Specification  
-> **核心哲学**：**“前置零改动轻量搜集（输入），终局高光情境博弈（输出），场景资产极致复用，错题结案暗度陈仓”**。  
-> **明确交付物**：**“通用社交润滑招式（How · 70% 跨场景通用情商）+ 场景业务事实零件（What · 30% 随需插拔）”**，彻底终结“机械死记例句”与“面对老外脑子空白”的双重顽疾。
+> **版本**：v4.2-Production Architecture Specification  
+> **核心哲学**：**“前置轻量场景词武装（输入），终局 3 回合高光博弈（输出），一周目策略筑基 + 二周目午夜盲听定级，错题金句回流复习池”**。  
+> **核心交付物**：**“通用社交润滑招式（How · 如 `I was wondering if...`）+ 场景业务事实零件（What · 如 `confirmation number` / `complimentary upgrade`）”**，消除“背完单词仍张不开嘴”与“靠死记硬背模版套答”的弊病。
 
 ---
 
-## 一、 顶层架构：【5+1 沉浸式情境闯关】流水线模型
+## 一、 顶层架构：【5+1 沉浸式情境单元】双轨闭环
 
-系统彻底淘汰早期“让玩家连续做题 30 分钟才能进剧情”的挫败流水线，确立为工业化标准的 **【5+1 沉浸式情境单元】**：
+系统将传统“做题学习”与“角色扮演”合流为统一双轨中枢（`/adventure-story` -> `AdventureStory.vue`）：
 
 ```mermaid
 flowchart LR
-    subgraph ModuleA ["模块 A：军火搜集期 (Scouting & Drills · 5 关)"]
-        A1["Stage 1: 识词认知"] --> A2["Stage 2: 听力辨析"]
-        A2 --> A3["Stage 3: 拼写打磨"]
-        A3 --> A4["Stage 4: 口语初探"]
-        A4 --> A5["Stage 5: 综合串联"]
+    subgraph ModuleA ["模块 A：军火搜集期 (adventure.vue · 5 关)"]
+        A1["01 词汇学习 (wordP)"] --> A2["02 拼写练习 (spellP)"]
+        A2 --> A3["03 听力辨音 (listenP)"]
+        A3 --> A4["04 AI 题目 (customsP)"]
+        A4 --> A5["05 实战对话 (coverP)"]
     end
 
-    subgraph ModuleB ["模块 B：高光对决期 (Climax Encounter · 1 场)"]
-        B1["情境危机空降<br/>(午夜大堂/系统崩溃)"]
-        B2["3 回合心理谈判博弈<br/>(三色战术对策体系)"]
-        B3["结案黑金消费小票<br/>(1~3星客房结局)"]
-        B1 --> B2 --> B3
+    subgraph ModuleB ["模块 B：高光博弈舞台 (AvgTestView.vue · 3 回合)"]
+        B1["一周目 · 大堂面谈<br/>策略卡牌 / 自由开口"]
+        B2["二周目 · 午夜盲听 (NG+)<br/>遮罩台词 + 随机突发变故"]
+        B3["正交双维结算账单<br/>1~3★ 结局 + 材质印记 + 一句金句"]
+        B1 -.-> B3
+        B2 -.-> B3
     end
 
-    A5 == "【触发突发事件】携带已掌握弹药空降" ==> B1
-    B3 -. "【错题回流】终局单句金句一键入库" .-> A1
+    A5 == "常规解锁：进入 Boss 实战 (/avg-test)" ==> B1
+    B2 == "【黑金 3★ 直通】privilegeExempted 点亮全 5 关" ==> A5
+    B3 -. "【金句回流】POST /api/avg-test/sync-words (avg_boss)" .-> A1
 ```
 
-### 1.1 模块分工定位与契约
-| 维度 | 模块 A：基础闯关与词库（Adventure） | 模块 B：AVG 语用博弈沙盘（Simulation） |
-| :--- | :--- | :--- |
-| **功能定位** | 弹药搜集与认知输入（The Armory） | 高光消耗与实战交涉（The Boss Fight） |
-| **交互形式** | 线性微步做题（单选、拼写、跟读、连线） | 拟真对白博弈、NPC 情绪天平、多结局分支 |
-| **心理心流** | 低压力、碎片化、确定性渐进成长 | 高度沉浸、临场应变、成年人情商博弈 |
-| **单局耗时** | 3 ~ 5 分钟完成 5 个微关卡 | 2 ~ 3 分钟完成 3 回合短平快交涉 |
-| **入口自由度** | 随时独立刷关背词，自由无阻 | 支持独立直接挑战，亦可由模块 A 第 5 关高光传送 |
+### 1.1 模块分工与双向特权
 
-### 1.2 模块 A “零伤筋动骨”改造方案
-为确保工程稳定性与极高投入产出比（ROI），**坚决不动模块 A 的底层题目渲染与评分算法**：
-1. **底层骨架零篡改**：关卡树系统、星级计算、艾宾浩斯复习流保持 100% 独立稳定；
-2. **轻量数据增量打标**：仅在场景词库 JSON 中，为重点词汇补充 `combatRole` 语义标签（如 `reservation` 标为 `evidence` 事实证据，`wondering` 标为 `stance` 社交招式）；
-3. **第 5 关出口挂载**：通关结算弹窗由传统的“恭喜通关”改造为**剧情触发弹窗**：  
-   > *“🚨 突发事件！你已收集齐所有凭证，伦敦皇家花园酒店系统崩溃查无此单，Arthur 经理正准备建议你另寻别处，立刻前往前台破冰交涉！”*  
-   > **[ 立即前往前台对决 ]**
+| 维度 | 模块 A：基础闯关与词库（`adventure.vue`） | 模块 B：AVG 语用博弈沙盘（`AvgTestView.vue`） |
+| --- | --- | --- |
+| **功能定位** | 场景词汇认知输入（The Armory） | 高光语用博弈输出（The Boss Fight） |
+| **词汇来源** | `config/sceneVocabularies.js`（Chapter A 为 20 个纯小写 `HOTEL_SCENE_WORDS`） | `data/scenarioGraph.json`（含 `inventoryWeapons`、`tacticalRounds`、`ngPlusTwists`） |
+| **进入条件** | 随时可从 `/chapters` 或 `/adventure-story` 进入 | 5 关全通后常规解锁，或直接点击“二周目盲听挑战”跨关定级 |
+| **双向联动** | 结案金句关键词通过 `syncUserWordsForScene()` 回流进 `UserWord`（`source='avg_boss'`） | 二周目拿下黑金 3★ 即持久化 `privilegeExempted=true`，自动点亮模块 A 全部 5 关 |
 
 ---
 
-## 二、 模块 B 核心玩法设计：【3 回合心理谈判战】
+## 二、 模块 B 核心机制：3 回合博弈与正交双维评价
 
-### 2.1 避开“伪卡牌陷阱”
-传统教育游戏常将单项选择题简单包装为“卡牌”，玩家看颜色乱点即可通关。本方案建立真正的**风险与收益博弈（Timing & Risk）**：
-*   **固定规格**：每场交涉严格限制为 **3 回合（3 Rounds）**，短平快，拒绝拖沓；
-*   **出牌顺序决策**：开局直奔主题（索要升房）会被 NPC 判定为贪婪并遭冷酷驳回；先出示事实证据建立合法性，再以得体姿态试探，方能触发高光暴击。
+### 2.1 双模态交互（策略选项卡 vs 自由开口）
 
-### 2.2 棋盘状态：NPC 心防与好感天平（Rapport Meter）
-*   **NPC 状态栏**：
-    *   **好感天平（0 ~ 100）**：当前情绪状态（冰冷审视 ➔ 眉头微皱 ➔ 扶眼镜沉思 ➔ 优雅欠身微笑）；
-    *   **隐秘弱点（Soft Spot）**：例如 Arthur 极度看重“绅士风度”与“程序合规”，对粗暴命令零容忍；
-    *   **防一回杀节奏锁（Anti-OTK Lock）**：在第一阶段未查明身份前，大喊升房将触发严厉惩罚（扣除 15 分）。
+1. **策略话术选项模式 (`inputMode = 'cards'`)**
+   - 每轮依据 `tacticalRounds` 呈现 3 张风格迥异的横向战术选项（`green` 高情商委婉、`blue` 确凿事实/常规核实、`purple` 强硬施压或高风险/高收益推进）。
+   - 前端对点击选项标记 `inputMode: 'cards'` 并传给后端记录 `usedCardsMode=true`（稳健保底，但不可晋升 `authentic` / `black_gold`）。
+2. **自由开口 / 键盘模式 (`inputMode = 'speak'`)**
+   - 折叠策略卡，仅保留“句式灵感”快捷填入及小抄警示弹窗（Peek Modal）。
+   - 支持 **Gemini 原生音频直听转写**：前端使用 `MediaRecorder` 录制 `audio/webm` 并以 Base64 提交，后端调用 `transcribeUserAudio()`（`gemini-2.5-flash` 多模态直听）转为英文再送入评估，实现真实开口演练。
 
-### 2.3 玩家武器：三色战术对策体系（The Tactical Triad）
-每回合 NPC 抛出阻拦或质疑后，系统呈现风格迥异的三色战术手牌：
+### 2.2 确定性天平与防抢跑锁 (`rapportScaleEngine.js`)
 
-```
-                    【 Arthur: 系统查无此记录，请问您是在哪家平台预订的？】
-                                          ▼
-┌─────────────────────────┐ ┌─────────────────────────┐ ┌─────────────────────────┐
-│ 🟢 绿卡【高情商委婉】   │ │ 🔵 蓝卡【确凿事实】     │ │ 🟣 紫卡【极速索求】     │
-│ Diplomacy               │ │ Evidence                │ │ Bold Ask                │
-├─────────────────────────┤ ├─────────────────────────┤ ├─────────────────────────┤
-│ "I was wondering if     │ │ "Certainly, here is     │ │ "I paid in full, so     │
-│ you could check your    │ │ my confirmation code    │ │ I'd like my room        │
-│ backup terminal?"       │ │ LON-88219 and passport."│ │ sorted out right now."  │
-├─────────────────────────┤ ├─────────────────────────┤ ├─────────────────────────┤
-│ 效果：好感度 +20        │ │ 效果：事实确认通过      │ │ 效果：好感度 -20        │
-│ 虚拟语气破冰，态度软化  │ │ 提供关键凭证，稳住阵脚  │ │ 态度生硬，激怒挑剔NPC   │
-└─────────────────────────┘ └─────────────────────────┘ └─────────────────────────┘
-```
+每场博弈严格限制 **3 回合**（第 3 轮对话完成即自动触发 `buildAndFinalizeSettlement()` 结案落锁），计算公式透明可追溯：
 
-### 2.4 双模态输入解耦：辅助装配流 vs 脱稿大师流（Speak 模式）
-为兼顾轻度小白与硬核口语学习者，输入方式实行自由解耦：
-*   **默认模式（战术装配流 · Assisted）**：
-    *   直接点击手牌，基于 **乐高智能磁吸（Smart Slot-filling）** 自动补齐语法胶水词（助动词、从句引导词、介词），消除多余省略号，直接合体为标准长句；
-    *   保留 `[Alex]`、`[LON-88219]` 等高亮参数槽，允许玩家微打字输入真实信息；
-    *   稳定拿 2 星通关（标准大床房），无打字焦虑。
-*   **高难模式（脱稿大师流 · Mastery / Speak 模式）**：
-    *   折叠手牌，仅在顶栏保留战术目标灵感（Hint）；
-    *   玩家完全通过键盘手打或麦克风语音输入；
-    *   后台 LLM 扫描玩家表达，若不仅满足事实更自主打出 `I was wondering if...` 等高阶软化剂，触发**“高情商暴击”**，独占解锁 3 星顶层行政套房与专属大师战报！
+$$
+\text{Final Score} = \text{Fact Clarity (0\sim40)} + \text{Pragmatic Stance (0\sim15)} + \text{Domain Chunks (0\sim15)} + \text{Tone (0\sim30)} - \text{Deductions}
+$$
 
----
+- **事实清晰度（0~40）**：通过 `inspectMessageObjectiveFeatures()` 客观检测是否报出预订姓名（`hasNameStated`，+20）与凭证号/护照（`hasProofProvided`，+20，兼容语音转写常见变体如 `l-88219` / `booking`）。
+- **双轨词块命中（0~30）**：区分通用社交招式（`pragmatic_stance`，上限 15）与场景业务零件（`domain_chunk`，上限 15）。
+- **LLM 礼貌得体度（0~30）**：由 `chatWithNpc()`（`gemini-2.5-flash` + Zod 结构化输出）结合角色人设逐轮打分并生成即时情绪标签（`neutral` / `skeptical` / `annoyed` / `pleased`）。
+- **规则扣减与封顶**：
+  - **防一回杀节奏锁（Anti-OTK）**：在 Phase 1（`round <= 1` 且尚未核实姓名）即索要 `upgrade` / `suite`，扣除 **15 分**。
+  - **全句小抄封顶（`usedFullScaffold`）**：抄用完整示范句后总分压制至 **75 分**（锁定 2 星及格）。
+- **一维星级基底（1~3★）**：
+  - `85 ~ 100 分`（且未触发小抄封顶）➔ **3★ `critical_success`（顶层行政套房）**
+  - `65 ~ 84 分` ➔ **2★ `success`（高楼层标准大床房）**
+  - `< 65 分` ➔ **1★ `fail_forward`（走廊尽头应急小单间，不卡死主线）**
 
-## 三、 场景 100% 复用的艺术化突围策略
+### 2.3 二周目：午夜内线盲听挑战（`runMode = 'ng_plus'`）
 
-在模块 A 与模块 B 场景完全相同的物理约束下，通过四重维度重构，彻底杜绝“换皮凑数”的廉价感：
+为防止玩家靠“背诵一周目标准脚本”套答，新增午夜电话盲听模式：
 
-```
-                    【 场景 100% 复用的艺术突围 】
-     模块 A（白天的明亮日常 · 学习态）        模块 B（深夜的突发危机 · 战斗态）
-  ┌─────────────────────────────────┐      ┌─────────────────────────────────┐
-  │ · 明媚日光，轻柔背景爵士音乐     │  VS  │ · 午夜冷蓝 (Dark Mode LUT)       │
-  │ · 中远景视点，单词悬浮在物体上   │      │ · 窗外伦敦暴雨，壁炉炭火微光     │
-  │ · 心理安全：温和认知吸收         │      │ · 电影过肩主观视角，压迫对峙     │
-  └─────────────────────────────────┘      └─────────────────────────────────┘
-```
+1. **台词盲听遮罩与 Gemini TTS 语音**：
+   - Arthur 来电文本默认遮罩为声波播放条，前端自动或点击播放 `generateSpeech()`（模型 `gemini-3.8-flash-lite-tts`，Arthur 音色 `Charon`，带 100 条内存缓存）合成的英伦管家原声。
+2. **随机突发变故池 (`ngPlusTwists`)**：
+   - 开局随机抽取 1 个电话危机：`twist_wrong_date`（日期错位为明天 + £30 手续费/吸烟房）、`twist_courtyard_deposit`（企业担保卡失效 + 低层噪声庭院房）、`twist_midnight_cutoff`（过午夜 12 点 No-Show + £40 滞留费）。
+   - `chatWithNpc()` 严格判定 `twistAddressed`；若玩家无视来电变故直接背诵一周目话术，结算扣除 **`roteMemorizationPenalty = 20` 分** 并由 NPC 当场追问。
+3. **微梯缓冲（要点线索 vs 完整显露）**：
+   - 点击 **💡 要点线索（`/peek-clue`）**：查看提取的关键词芯片。查看 **1 次**扣 **5 分**仍保留黑金资格；**≥2 次**扣 **10 分**并降级为辅助印记。
+   - 点击 **👁️ 查看完整台词（`/reveal-subtitle`）**：立即剥夺黑金纯度认证。
 
-1.  **时空反转（表里世界）**：
-    *   模块 A 为日间明亮清爽色调，BGM 为轻松舒缓的晨间爵士；
-    *   模块 B 通过夜间冷蓝调色图层（Dark LUT）转为深夜 23:30 暴雨交加的冷雨夜，背景音加入真实的雨滴敲击声与低音大提琴，瞬间拉满戏剧张力。
-2.  **视角解构（Cinematic POV）**：
-    *   模块 B 采用过肩电影视角，背景进行景深虚化（Depth of Field），将视觉聚焦点牢牢钉在 NPC（Arthur）的金丝眼镜反光、挑眉微表情与前台日志本上。
-3.  **空间折叠与弹药感知**：
-    *   模块 A 中出现过的场景元素（如大堂夜审告示牌、房型价目表），在模块 B 中直接转化为交涉时的**关键破局筹码**，形成“我白天看过的每个细节都在此刻成为了武器”的顿悟感。
+### 2.4 正交第二维度：含金量材质印记（`prestigeTier`）
+
+在不改变 1~3★ 结局的前提下，叠加通关含金量材质认证：
+
+| `prestigeTier` | 认证名称 | 判定条件 | 联动收益 |
+| --- | --- | --- | --- |
+| `black_gold` | 🎧 黑金·盲听实战大师 | `ng_plus` + 3★ + 非卡牌模式 + `twistAddressed` + 0 显露台词 + 线索 ≤ 1 次 | 解锁模块 A 免修特权卡（`privilegeExempted=true`），点亮对应章节全 5 关 |
+| `authentic` | 🥈 脱稿交涉印记 | 3★ + 非卡牌模式 + 无小抄（未达黑金全条件时） | 认证纯语音/脱稿实战通关 |
+| `standard` | 🥉 战术卡牌 / 基础印记 | 未达 3★，或使用策略卡牌辅助通关 | 提示切至“自由开口”冲击脱稿或黑金 |
+| `assisted` | 📑 / 👁️ / 💡 辅助印记 | 使用全句小抄，或二周目显露台词 > 0 / 查看线索 ≥ 2 次 | 标记存在文本支架辅助 |
 
 ---
 
-## 四、 跨场景通用工业化流水线（The Content Pipeline）
+## 三、 前端视觉重塑与角色/场景解耦架构
 
-本套方法论完全抽象为工业化通用标准，具备边际成本趋零的规模化复制能力：
+为使模块 B 与全站“暖纸墨绿编辑美学”统一并消除早期拟真 SVG 人物带来的恐怖谷效应，前端实施了组件解耦与风格重构：
 
-$$\text{场景标准单元} = \text{通用高情商招式 (How · 70%)} + \text{场景专有业务零件 (What · 30%)} + \text{专属性格 NPC}$$
-
-```mermaid
-flowchart TD
-    subgraph UniversalCore ["通用语用招式库 (How · 跨场景 100% 复用)"]
-        H1["委婉探询: I was wondering if it might be possible to..."]
-        H2["商量核实: Could you kindly confirm if..."]
-        H3["主动配合: Here is my... for your verification"]
-    end
-
-    subgraph Scenarios ["多场景业务零件与群像 (What · 随需插拔)"]
-        S1["🏨 酒店场景: 预订人名 / 确认号 / 免费升房 / 押金退还<br/>➔ 对手: Arthur (老派严谨绅士)"]
-        S2["☕ 咖啡馆场景: 燕麦奶 / 双份浓缩 / 无糖糖浆 / 风味要求<br/>➔ 对手: Chloe (毒舌独立咖啡师)"]
-        S3["✈️ 海关/机场: 申报单 / 往返客票 / 停留期 / 现金凭证<br/>➔ 对手: Miller (冷酷合规移民官)"]
-        S4["💼 跨国职场: KPI达成率 / 市场涨幅 / 调薪区间 / 团队绩效<br/>➔ 对手: David (精明推脱的部门总监)"]
-    end
-
-    UniversalCore --> S1
-    UniversalCore --> S2
-    UniversalCore --> S3
-    UniversalCore --> S4
-```
-
-### 4.1 单关配置标准模版（策划 1 天量产）
-每个新关卡仅需向 `server/test-new-model/data/scenarioGraph.json` 录入如下极简结构：
-*   `scenarioId` & `sceneVisual`：场景名称与光影氛围定义；
-*   `dramaticContext`：NPC 当前心理状态（疲惫/暴躁/警惕）与隐秘弱点（Soft Spot）；
-*   `inventoryWeapons`：3 个通用招式 + 4 个业务零件短语；
-*   `smartSnapMatrix`：招式与零件磁吸配对的地道成句字典；
-*   `endings`：3 档星级专属结案小票文本（高光 / 达标 / 顺势推进）。
+1. **视觉对齐与布局分离 (`AvgTestView.vue`)**：
+   - 一周目采用主站一致的暖米纸（`#f7f4ea`）与墨绿（`#1f8a70`）编辑卡片风格，二周目切换为午夜靛蓝氛围（`.ng-plus-theme` `#1b2432`）配高对比暖白纸感对话卡；
+   - 将“上方剧场舞台 `.story-stage-card`（左立绘 + 右纸感对白卡）”与“下方回复工作区 `.response-deck-card`”彻底分离，解决窄屏或底部绝对定位叠压导致的选项拥挤问题；
+   - 新增可收起/重新打开的结算回执浮层（`showReceiptOverlay`）与从 `?from=adventure-hub` 进入后准确回退至 `/adventure-story` 的导航逻辑。
+2. **场景与人物组件解耦 (`frontend/src/components/avg/`)**：
+   - **`SceneBackdrop.vue`**：独立渲染精品酒店大堂拱窗新月与护墙板插画背景，随 `runMode` 切换日间暖金与午夜深蓝。
+   - **`NpcAvatarStage.vue`**：通过 `PORTRAIT_REGISTRY` 按 `npcId` 分发人物立绘组件，内置 `GenericNpcFallback` 占位兜底及 `.npc-emotion-pill` 情绪胶囊。
+   - **`characters/ArthurPortrait.vue`**：纯色扁平几何绘本风 SVG 立绘（圆框金丝眼镜、银灰八字胡、深墨绿西装），以几何笑眼/挑眉/怒号与 `VIP SUITE` 房卡动画表达 4 种情绪，彻底摆脱写实拟真恐怖谷。
 
 ---
 
-## 五、 教育心理学与长效留存机制（Gamification Design）
+## 四、 后端接口一览 (`/api/avg-test`)
 
-### 5.1 Hook 模型驱动循环
-*   **触发（Trigger）**：外部章节解锁提示 + 内部“拿下挑剔 Arthur 冲击 3 星”的好胜心；
-*   **行动（Action）**：模块 A 极低门槛刷词（3分钟） $\rightarrow$ 模块 B 紧张刺激三回合博弈（2分钟）；
-*   **多变酬赏（Variable Reward）**：
-    *   *胜任感（自我）*：亲眼目睹严苛前台被自己地道的英文征服；
-    *   *社交货币（部族）*：黑金质感账单小票（印有玩家 ID、房型、NPC 亲笔评语与 MVP 金句），高度利于社交分享；
-    *   *探索驱动（猎物）*：解锁 NPC 隐藏私房档案与后续章节专属彩蛋。
-*   **投入（Investment）**：每局立下奇功的唯一金句自动收录入库，沉淀为次日模块 A 晨读资产。
+> 挂载于 `server/app.js` 的 `requireAuth` 之前，支持游客沙盒试玩；已登录用户自动按 `${sessionId}_user_${userid}` 隔离内存会话，并在结案与词库同步时持久化至 MongoDB。
 
-### 5.2 星级特权与常客声望机制
-*   **废除卡死主线的旧制**：1 星保底（顺势推进）即可解锁下一章，绝不卡死内容消费；
-*   **常客记忆沉淀（Rapport Continuity）**：
-    在 Chapter 1 酒店拿下 Arthur 的 3 星后，Chapter 4 租房再次遇到他时，Arthur 扶眼镜触发专属问候：  
-    > *"Ah, Mr. Alex. I trust your stay at the Royal Garden was satisfactory. Now, regarding the lease agreement..."*
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/avg-test/init` | 初始化或恢复会话；支持 `runMode=standard\|ng_plus`，返回 NPC 资料、场景情报、`tacticalRounds`、`activeTwist` 与实时分数 |
+| POST | `/api/avg-test/chat` | 提交玩家文本或语音 Base64（`audioBase64`）；执行防抢跑与词块扫描、调用 Gemini 评估并可同步生成 TTS 音频；第 3 回合自动结案 |
+| POST | `/api/avg-test/transcribe` | 独立调用 Gemini 原生多模态音频转写接口 |
+| POST | `/api/avg-test/tts` | 调用 `gemini-3.8-flash-lite-tts` 为指定英文文本按播音音色合成 WAV Data URL |
+| POST | `/api/avg-test/resolve-check` | 手动触发终局天平结算、生成 `oneKeyTakeaway` 并调用 `persistAvgSettlementToChapter()` 写入 `User.chapters` |
+| POST | `/api/avg-test/sync-words` | 登录态下提取金句与命中词块中的场景关键词，写入模块 A `UserWord`（`source: 'avg_boss'`, `dueNow: true`） |
+| POST | `/api/avg-test/reveal-subtitle` | 二周目记录用户“查看完整台词”次数（触发后剥夺黑金纯度） |
+| POST | `/api/avg-test/peek-clue` | 二周目记录“要点线索”查看次数并实时重算缓冲扣分（-5 / -10）与黑金资格 |
+| ALL | `/api/avg-test/reset` | 重置当前会话并可指定下一局 `runMode` |
 
 ---
 
-## 六、 实施蓝图与项目代码资产映射
+## 五、 项目代码资产映射
 
-| 业务模块 | 对应项目代码路径 | 状态与改造策略 |
-| :--- | :--- | :--- |
-| **模块 A（背词/听辨/拼写）** | `frontend/src/views/adventure.vue`<br/>`server/router/word.js` | **运行中**。保持底层结构稳定，仅在 Stage 5 结算后挂载事件弹窗与传送路由。 |
-| **模块 B（实战舞台与小票）** | `frontend/src/views/AvgTestView.vue` | **已完成**。上线极简三色战术装配坞、乐高磁吸吸附、收起/展开折叠条与结案黑金小票。 |
-| **确定性天平纯算引擎** | `server/test-new-model/services/rapportScaleEngine.js` | **已完成**。落地事实核查（40）+ 语块（30）+ 礼貌（30）+ 防抢跑节奏锁。 |
-| **AI 深度交涉与评估** | `server/test-new-model/services/aiService.js` | **已完成**。接入 Gemini 模型拟真角色扮演、实时微表情与动态游戏标签。 |
-| **场景与群像资产配置** | `server/test-new-model/data/scenarioGraph.json`<br/>`server/test-new-model/data/npcProfiles.json` | **已升级 v4.0**。配置 `smartSnapMatrix` 磁吸字典，预留 Chloe/Leo/Miller 标准插槽。 |
+| 业务模块 | 对应项目路径 | 核心职责 |
+| --- | --- | --- |
+| **双轨主线指挥中枢** | `frontend/src/views/AdventureStory.vue`<br/>`frontend/src/views/adventure.vue`<br/>`frontend/src/views/ChapterSelection.vue` | 展示模块 A 5 关链条、模块 B 战绩、黑金免修标牌与盲听直达入口 |
+| **模块 B 舞台与解耦立绘** | `frontend/src/views/AvgTestView.vue`<br/>`frontend/src/components/avg/NpcAvatarStage.vue`<br/>`frontend/src/components/avg/SceneBackdrop.vue`<br/>`frontend/src/components/avg/characters/ArthurPortrait.vue` | 剧场对白、策略选项、Gemini 录音、结算小票及扁平插画 NPC/背景 |
+| **AVG 路由与持久化桥梁** | `server/test-new-model/router.js`<br/>`server/config/chapters.js` | 内存会话状态机、`persistAvgSettlementToChapter()` 与 `/sync-words` |
+| **确定性天平纯算引擎** | `server/test-new-model/services/rapportScaleEngine.js` | 事实核查、双轨语块、Anti-OTK、NG+ 惩罚与正交材质印记计算 |
+| **AI 角色扮演、转写与 TTS** | `server/test-new-model/services/aiService.js`<br/>`server/test-new-model/services/ttsService.js` | `gemini-2.5-flash` 扮演/评估/音频转写与 `gemini-3.8-flash-lite-tts` 语音合成 |
+| **剧本、群像与场景词库** | `server/test-new-model/data/scenarioGraph.json`<br/>`server/test-new-model/data/npcProfiles.json`<br/>`server/config/sceneVocabularies.js`<br/>`server/utils/sceneWordSync.js` | 酒店剧本与 `ngPlusTwists`、Arthur/Chloe 人设音色及 `UserWord` 双向同步 |

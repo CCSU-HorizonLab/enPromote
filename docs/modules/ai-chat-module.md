@@ -1,147 +1,99 @@
-# AI 对话模块 README
+# AI 对话、出题与口语评测模块 README
 
 ## 模块功能说明
 
-AI 对话模块提供任务式场景对话、AI 口语教练反馈和对话历史管理。它是项目中“把词汇用于真实语境”的核心模块。
+本模块承接场景学习中的大语言模型对话交互、自适应出题、听力生成、多维度口语发音评测及 AI 口语教练纠偏闭环：
 
-主要能力：
+- **AI 自由对话与角色教练**：流式 SSE 对话，支持性格设定（`gentle` / `blunt` / `tsundere` / `cold` / `exaggerated`）与复习词强制穿插规则
+- **任务式场景对话**：第 5 关实战训练核心引擎，校验必用目标词汇完成度并生成 `completionReport`
+- **AI 动态题目与听力生成**：结合场景与错题弱项，支持 DeepSeek 与阿里云百炼双引擎切换生成题目及听力文本
+- **科大讯飞 ISE 口语评测**：基于 WebSocket 流式协议（`wss://ise-api.xfyun.cn/v2/open-ise`）对单词、句子、段落、自由说进行发音准确度、流利度、完整度与音素级评分；支持本地 `USE_MOCK_ISE=true` 离线 Mock
+- **AI 口语教练实时反馈**：结合讯飞评测低分维度与弱项单词，动态决策 `retry`（微片段跟读复练）或 `next`（进阶场景句）
 
-- AI 自由对话
-- 场景任务对话
-- 任务会话开始、推进和结束
-- 对话历史保存与删除
-- 练习词获取
-- AI 题目生成
-- 口语教练反馈
-- 口语评测音频上传与评分
+---
+
+## 前端页面与组件
+
+- `/review-ai-chat`：`frontend/src/views/ReviewAIChat.vue`（复盘与 AI 专项练兵中枢）
+- `/aiChatExer`：`frontend/src/views/aiChatExer.vue`（AI 自由对话与任务对话界面）
+- `/oral`：`frontend/src/views/oral.vue`（独立口语测评练习页）
+- 核心组件与工具：`AIChatPractice.vue`、`AIQuestionPractice.vue`、`OralEvaluation_new.vue`、`OralPractice.vue`、`frontend/src/utils/audioPcm.ts`
+
+---
 
 ## 主要接口/API
 
-### AI 对话接口
+### 1. AI 对话与教练接口 (`/api/aiApi` -> `server/router/ai.js`)
 
-挂载路径：
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/aiApi/aiChat` | SSE 流式自由对话 |
+| GET | `/api/aiApi/history_messages` | 获取普通对话历史消息 |
+| POST | `/api/aiApi/restartConversation` | 清空并重启对话 |
+| POST | `/api/aiApi/ai_generate_question` | AI 生成题目 |
+| GET | `/api/aiApi/practice_words` | 获取当前用户可练词汇清单 |
+| POST | `/api/aiApi/oralCoachFeedback` | 基于口语评测结果返回结构化 JSON 教练反馈与下一步训练指令 |
+| POST | `/api/aiApi/startTaskChat` | 创建任务式场景对话会话（`AiChatSession`） |
+| POST | `/api/aiApi/taskChat` | 推进任务对话并追踪目标词使用 |
+| GET | `/api/aiApi/getSessionStatus/:sessionId` | 查询任务会话进度与任务完成状态 |
+| POST | `/api/aiApi/endSession` | 结束任务会话并生成 `completionReport` |
+| POST | `/api/aiApi/saveChatMessage` | 保存聊天消息 |
+| GET | `/api/aiApi/getChatHistory` | 获取任务会话历史列表 |
+| DELETE | `/api/aiApi/deleteChatSession` | 删除指定聊天会话 |
 
-```text
-/api/aiApi
-```
+### 2. AI 题目与听力生成 (`/api/question` & `/api/listening`)
 
-| 方法   | 路径                                       | 说明               |
-| ------ | ------------------------------------------ | ------------------ |
-| POST   | `/api/aiApi/aiChat`                      | AI 对话            |
-| GET    | `/api/aiApi/history_messages`            | 获取历史消息       |
-| POST   | `/api/aiApi/restartConversation`         | 重启会话           |
-| POST   | `/api/aiApi/ai_generate_question`        | AI 生成题目        |
-| GET    | `/api/aiApi/practice_words`              | 获取练习词         |
-| POST   | `/api/aiApi/oralCoachFeedback`           | 口语教练反馈       |
-| POST   | `/api/aiApi/startTaskChat`               | 创建任务式对话会话 |
-| POST   | `/api/aiApi/taskChat`                    | 推进任务式对话     |
-| GET    | `/api/aiApi/getSessionStatus/:sessionId` | 查询任务会话状态   |
-| POST   | `/api/aiApi/endSession`                  | 结束任务会话       |
-| POST   | `/api/aiApi/saveChatMessage`             | 保存聊天消息       |
-| GET    | `/api/aiApi/getChatHistory`              | 获取聊天历史       |
-| DELETE | `/api/aiApi/deleteChatSession`           | 删除聊天会话       |
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/question/generate` | 生成第 4 关情景题（支持 `aiProvider: 'deepseek' \| 'aliyun'`） |
+| GET | `/api/question/list` | 查询用户题目列表 |
+| POST | `/api/question/submit` | 提交题目作答结果 |
+| POST | `/api/listening/generate` | 生成场景听力素材与理解题（使用阿里云百炼 `qwen-turbo`） |
 
-### 口语评测接口
+### 3. 口语评测接口 (`/api/oral` -> `server/router/oral.js`)
 
-挂载路径：
+> 注：在 `server/app.js` 中，`/api/oral` 挂载于 `requireAuth` 之前，保持公开可测。
 
-```text
-/api/oral
-```
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/oral/evaluate` | 单条音频评测（`multipart/form-data`，支持 `.pcm` / `.wav` / `.webm`） |
+| POST | `/api/oral/batch-evaluate` | 批量文本对照评测 |
+| GET | `/api/oral/config` | 返回支持的题型（`word/sentence/paragraph/free`）与学段等级（`primary/junior/senior/college`） |
 
-| 方法 | 路径                         | 说明         |
-| ---- | ---------------------------- | ------------ |
-| POST | `/api/oral/evaluate`       | 单条口语评测 |
-| POST | `/api/oral/batch-evaluate` | 批量口语评测 |
-| GET  | `/api/oral/config`         | 获取评测配置 |
+---
 
-`/api/oral/evaluate` 使用 `multipart/form-data`：
+## 数据结构与服务组件
 
-```text
-audio: 音频文件
-text: 待评测文本
-category: word/sentence/paragraph/free
-level: primary/junior/senior/college
-```
+### 1. AiChatSession (`server/modules/AiChatSession.js`)
 
-## 数据结构/数据库设计
+保存第 5 关任务对话的任务目标列表（`tasks`）、实时计数（`progress`）、完整消息流（`messages`）和结案报告（`completionReport`）。
 
-### AiChatSession
+### 2. aiConversation (`server/modules/aiConversation.js`) & Question (`server/modules/Question.js`)
 
-文件：
+分别保存自由对话历史以及第 4 关 AI 生成题目及作答记录。
 
-```text
-server/modules/AiChatSession.js
-```
+### 3. 口语评测服务与凭证配置
 
-核心字段：
+- `server/config/xunfei.js`：纯读取环境变量 `XUNFEI_APP_ID`、`XUNFEI_API_KEY`、`XUNFEI_API_SECRET`（不再硬编码默认密钥）。
+- `server/utils/xunfeiIse.js`：自动剥离 WAV 头提取裸 16kHz L16 PCM、`hmac-sha256` URL 鉴权并分帧通过 WebSocket 推流至讯飞，解析返回的评分 XML。
+- `server/services/xunfeiIseService.js` & `server/services/mockXunfeiIseService.js`：由 `USE_MOCK_ISE === 'true'` 开关在 `server/router/oral.js` 加载时切换真实与离线模拟服务。
 
-```js
-{
-  userid: ObjectId,
-  scene: 'A' | 'B',
-  chapter: 'A' | 'B',
-  sessionId: String,
-  status: 'active' | 'completed' | 'abandoned',
-  tasks: [{
-    id: Number,
-    name: String,
-    description: String,
-    requiredWords: [String],
-    completed: Boolean,
-    usedWords: [String]
-  }],
-  progress: {
-    tasksCompleted: Number,
-    totalTasks: Number,
-    wordsUsed: Number,
-    turnCount: Number
-  },
-  messages: [{
-    role: 'user' | 'assistant' | 'system',
-    content: String,
-    timestamp: Date,
-    taskId: Number,
-    wordsUsed: [String]
-  }],
-  completionReport: {
-    totalDuration: Number,
-    tasksCompletedCount: Number,
-    wordsUsedCount: Number,
-    turnCount: Number,
-    performance: String,
-    feedback: String
-  }
-}
-```
+---
 
-### aiConversation
+## 模型与环境变量配置说明
 
-文件：
+项目不同 AI 路由当前使用的网关与环境变量如下（配置定义位于 `server/config/serve.js` 与 `server/config/aliyun.js`）：
 
-```text
-server/modules/aiConversation.js
-```
+1. **DeepSeek / 通用 OpenAI 兼容网关**：读取 `AI_BASE_URL`（默认 `https://api.deepseek.com`）与 `AI_API_KEY`。
+   - `/api/question/generate` 在 `aiProvider='deepseek'` 时使用 `deepseekClient` + `'deepseek-chat'`。
+   - **维护注意**：`server/router/ai.js`（含 `/oralCoachFeedback`、`/aiChat` 等）目前初始化使用的是 `serve.js` 的 `baseUrl` + `apiKey`，但请求体中写死了 `model: 'qwen-turbo'`。本地若希望让 `ai.js` 正常工作，需保证 `AI_BASE_URL`/`AI_API_KEY` 与实际请求的模型名称一致（如改用阿里云百炼兼容端点，或将模型名改为对应平台模型）。
+2. **阿里云百炼 DashScope**：读取 `ALIYUN_API_KEY`（或 `DASHSCOPE_API_KEY`）与 `ALIYUN_BASE_URL`（默认 `https://dashscope.aliyuncs.com/compatible-mode/v1`），默认模型 `qwen-turbo`（用于 `/api/listening/generate`、`/api/question/generate` 阿里云通道及 `/api/word/generateExample`）。
+3. **Google Gemini (`@ai-sdk/google` + `ai`)**：读取 `GOOGLE_GENERATIVE_AI_API_KEY`，专用于 `server/test-new-model/` 下的模块 B AVG 角色扮演、语音直听转写与 `gemini-3.8-flash-lite-tts` 语音合成。
 
-用于保存普通 AI 对话历史。
-
-## 核心逻辑说明
-
-- 普通对话接口负责即时问答，适合自由练习。
-- 任务式对话使用 `AiChatSession` 保存任务、进度和消息。
-- 任务完成判断通常基于任务完成数、使用词数量和对话轮次。
-- 会话结束后生成 `completionReport`，用于复盘学习表现。
-- 口语评测接口使用 `multer.memoryStorage()` 接收音频文件，并交给 ISE 服务评测。
-- ISE 服务可通过环境变量选择真实服务或 Mock 服务：
-
-```env
-USE_MOCK_ISE=true
-```
+---
 
 ## 与其他模块的关系
 
-- 单词学习模块提供练习词和复习词。
-- 闯关模块第五关使用 AI 对话作为实战关。
-- 复习报告模块可展示 AI 练习次数、学习质量和薄弱点。
-- 角色剧情模块可复用 AI 对话和反馈能力。
-- 用户模块提供当前章节、用户身份和会话隔离。
+- **单词学习模块**：`/api/aiApi/practice_words` 与例句生成复用 `Word` / `UserWord` 数据。
+- **闯关与角色剧情模块**：支撑模块 A 第 4 关（AI 题目）与第 5 关（任务对话）。
+- **AVG 双引擎模块**：`/avg-test` 的语音对话与 TTS 合成独立使用 `server/test-new-model/services/` 下的 Gemini 服务链。

@@ -1,7 +1,8 @@
 # 🎲 英语学习互动式 AVG 与 DND 检定系统架构设计文档
 
+> **状态**：⚠️ **历史初版设计（已归档）** — 本文档为早期的 v1.0 DND 掷骰检定构想；D20 随机骰与早期 `/api/avg` 草案已被确定性“社交破防天平”及现行 `/api/avg-test` 双引擎方案取代。最新架构与实现细节请查阅：[AVG 5+1 双引擎架构白皮书](./avg-dual-module-architecture.md)。
+
 > **版本**：v1.0.0
-> **状态**：方案已确立（待实施）
 > **后端代码隔离目录**：`server/test-new-model/`
 > **核心依赖**：Vercel AI SDK (`ai` + `@ai-sdk/google`) + Vue 3 + MongoDB
 
