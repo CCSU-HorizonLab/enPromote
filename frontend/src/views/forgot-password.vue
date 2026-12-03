@@ -152,10 +152,16 @@ async function submitForm() {
 
         const res = await forgotPasswordVerify(data);
         if (res.data.code === 200) {
-            // 验证成功，跳转到重置密码页面
+            // 后端在验证码通过后会签发一次性 token，重置接口必须带上它。
+            const token = res.data.data?.token;
+            if (!token) {
+                toast.error('未获取到重置凭证，请重新获取验证码');
+                return;
+            }
+            // 验证成功，带着 token 跳转到重置密码页面。
             router.push({
                 path: '/reset-password',
-                query: { contact: email.value, type: 'email' }
+                query: { contact: email.value, type: 'email', token }
             });
         } else {
             toast.error(res.data.message);

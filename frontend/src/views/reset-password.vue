@@ -111,13 +111,16 @@ const route = useRoute();
 
 const contact = ref('');
 const contactType = ref('');
+// 后端签发的一次性重置凭证，从路由 query 里带过来。
+const token = ref('');
 const password = ref('');
 const confirmPassword = ref('');
 
-// 从路由参数中获取联系方式和类型
+// 从路由参数中获取联系方式、类型和一次性 token
 onMounted(() => {
     contact.value = route.query.contact || '';
     contactType.value = route.query.type || 'email';
+    token.value = typeof route.query.token === 'string' ? route.query.token : '';
 });
 
 // 交互与状态控制
@@ -211,10 +214,19 @@ async function submitForm() {
         return;
     }
 
+    // 没有 token 说明不是从“验证码校验成功”跳转过来的，直接拒绝提交。
+    if (!token.value) {
+        toast.error('重置链接无效或已过期，请重新获取验证码');
+        router.push('/forgot-password');
+        return;
+    }
+
     loading.value = true;
     try {
         const data = {
             contact: contact.value,
+            type: 'email',
+            token: token.value,
             password: password.value,
             confirmPassword: confirmPassword.value
         };
