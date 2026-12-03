@@ -73,10 +73,10 @@ docker compose -f docker/docker-compose.yml up -d --build
 > **提示**：若你的 Docker Compose 版本支持 `include`，也可直接在根目录执行 `docker compose up -d`。
 
 启动完成后，各容器状态健康检查通过即可访问：
-- **Web 前端界面**：[http://localhost](http://localhost)（或你配置的 `FRONTEND_PORT`）
-- **后端 API 直连**：[http://localhost:3000](http://localhost:3000)
-- **MongoDB 直连端口**：`27017`（支持通过 Navicat / MongoDB Compass 管理）
-- **Redis 直连端口**：`6379`
+- **Web 前端界面**：`http://<服务器IP或域名>`（或你配置的 `FRONTEND_PORT`）
+- **仅宿主机本机调试地址**：后端 `127.0.0.1:3000`、MongoDB `127.0.0.1:27017`、Redis `127.0.0.1:6379`（已默认限制仅监听本机回环，避免数据库暴露在公网）
+
+> **HTTP 无证书部署提示**：`docker/env.docker.example` 默认 `COOKIE_SECURE=false`，确保无 HTTPS 证书的纯 HTTP IP 环境可以正常登录；但浏览器的麦克风录音权限在非 HTTPS 域名下会被默认拦截。若后续配置了 HTTPS，请将 `.env` 中的 `COOKIE_SECURE` 改为 `true`。
 
 ---
 

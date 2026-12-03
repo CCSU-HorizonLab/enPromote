@@ -1,6 +1,12 @@
-const { aiClient, buildChatRequest } = require('../config/ai');
+const OpenAI = require("openai");
+const { apiKey, baseUrl } = require('../config/serve');
 const Word = require('../modules/Word');
 const { logger } = require('../utils/logger');
+
+const openai = new OpenAI({
+    baseURL: baseUrl,
+    apiKey
+});
 
 /**
  * 为单词生成词义
@@ -16,14 +22,15 @@ async function generateWordMeaning(word) {
 
 释义：`;
 
-        const completion = await aiClient.chat.completions.create(buildChatRequest({
+        const completion = await openai.chat.completions.create({
             messages: [
                 { role: "system", content: "你是一个英语教学助手，擅长为英语学习者提供准确的单词释义。" },
                 { role: "user", content: prompt }
             ],
+            model: "gpt-3.5-turbo",
             max_tokens: 100,
             temperature: 0.3
-        }));
+        });
 
         const meaning = completion.choices[0].message.content.trim();
         logger.info(`为单词"${word}"生成词义成功: ${meaning}`);
@@ -50,14 +57,15 @@ async function generateExampleSentence(word, meaning) {
 
 例句：`;
 
-        const completion = await aiClient.chat.completions.create(buildChatRequest({
+        const completion = await openai.chat.completions.create({
             messages: [
                 { role: "system", content: "你是一个英语教学助手，擅长为英语学习者生成简单易懂的例句。" },
                 { role: "user", content: prompt }
             ],
+            model: "gpt-3.5-turbo",
             max_tokens: 100,
             temperature: 0.7
-        }));
+        });
 
         const example = completion.choices[0].message.content.trim();
         logger.info(`为单词"${word}"生成例句成功: ${example}`);

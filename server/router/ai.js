@@ -1,9 +1,10 @@
+const OpenAI = require("openai");
 const express = require("express")
 const router = express.Router();
 const Conver = require('../modules/aiConversation')
 const UserWord = require('../modules/UserWord');
 const Word = require('../modules/Word');
-const { aiClient, buildChatRequest } = require('../config/ai');
+const { apiKey, baseUrl } = require('../config/serve');
 const { logger } = require('../utils/logger');
 const aiPromptJson = require("../ai/aiPrompt.json");
 const aiChatPrompts = require("../ai/aiChatPrompts.json");
@@ -11,6 +12,10 @@ const AiChatSession = require('../modules/AiChatSession');
 const User = require('../modules/User');
 const { getSceneWordBank, findSceneWord } = require('../config/sceneVocabularies');
 const { ensureSceneWordDoc } = require('../utils/sceneWordSync');
+const openai = new OpenAI({
+    baseURL: baseUrl,
+    apiKey
+});
 // 检查对话有没有超token，获取db历史问ai，ai答完将新数据存入db
 router.post('/aiChat', async (req, res) => {
     const teacher_characterPrompt = {
@@ -212,13 +217,13 @@ router.post('/ai_generate_question', async (req, res) => {
 
         console.log(`AI题目生成 - 用户: ${userid}, 章节: ${currentChapter}, 来源: ${chapter ? '请求参数' : '用户当前章节'}`);
 
-        const completion = await aiClient.chat.completions.create(buildChatRequest({
+        const completion = await openai.chat.completions.create({
             messages: [
-                { role: "system", content: aiPromptStr },
-                { role: "user", content: "请按系统要求生成题目，只输出 JSON 对象。" }
+                { role: "system", content: aiPromptStr }
             ],
+            model: "qwen-turbo",
             stream: false
-        }))
+        })
         let custom = completion.choices[0].message.content;
 
         // 清理AI返回的内容，移除可能的markdown格式
@@ -395,13 +400,14 @@ router.post('/oralCoachFeedback', async (req, res) => {
             practiceWords: Array.isArray(practiceWords) ? practiceWords.slice(0, 8) : []
         });
 
-        const completion = await aiClient.chat.completions.create(buildChatRequest({
+        const completion = await openai.chat.completions.create({
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: userPrompt }
             ],
+            model: 'qwen-turbo',
             stream: false
-        }));
+        });
 
         let content = completion.choices[0]?.message?.content || '';
         content = content.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
@@ -444,7 +450,7 @@ async function aiChat(message, character, history, userid, res, word_list, useEn
         // 确保history是数组
         const historyArray = Array.isArray(history) ? history : [];
 
-        const completion = await aiClient.chat.completions.create(buildChatRequest({
+        const completion = await openai.chat.completions.create({
             messages: [
                 {
                     role: "system", content: `你是模拟角色和用户进行英文对话的AI,当前用户ID为${userid}.当前时间为${new Date().toLocaleString()}` +
@@ -469,8 +475,9 @@ async function aiChat(message, character, history, userid, res, word_list, useEn
                 })),
                 { role: "user", content: message }
             ],
+            model: "qwen-turbo",
             stream: true
-        }));
+        });
 
         let fullResult = '';
         for await (const chunk of completion) {
@@ -534,13 +541,14 @@ async function summarizeConversation(userid) {
         // console.log(`conver:${conversation}`)
         // 只摘每问答7次
         if (conversation.message.length % 14 == 0) {
-            const completion = await aiClient.chat.completions.create(buildChatRequest({
+            const completion = await openai.chat.completions.create({
                 messages: [
                     { role: "system", content: "请对下述对话做一个简单的摘要,保留关键信息" },
                     { role: "user", content: conversation.message.slice(-14).map(item => item.content).join('\n') }
                 ],
+                model: "qwen-turbo",
                 stream: false
-            }));
+            });
 
             // 从completion中提取实际的摘要文本
             const summaryText = completion.choices[0].message.content;
@@ -723,7 +731,7 @@ router.post('/taskChat', async (req, res) => {
         const systemPrompt = buildTaskSystemPrompt(sceneConfig, session, currentTask);
 
         // 调用AI
-        const completion = await aiClient.chat.completions.create(buildChatRequest({
+        const completion = await openai.chat.completions.create({
             messages: [
                 { role: "system", content: systemPrompt },
                 ...session.messages.slice(-10).map(msg => ({
@@ -731,8 +739,9 @@ router.post('/taskChat', async (req, res) => {
                     content: msg.content
                 }))
             ],
+            model: "qwen-turbo",
             stream: true
-        }));
+        });
 
         let fullResult = '';
         for await (const chunk of completion) {

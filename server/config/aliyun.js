@@ -1,10 +1,12 @@
-// 阿里云百炼配置
+const { aliyunApiKey, aliyunBaseUrl } = require('./serve');
+
+// 阿里云百炼配置（从环境变量 ALIYUN_API_KEY / DASHSCOPE_API_KEY 读取，不再硬编码密钥）
 const aliyunConfig = {
   // API密钥
-  apiKey: 'sk-78ddf11652064ef8a4970fa3e94b10f3',  // 请替换为你的阿里云API-KEY
+  apiKey: aliyunApiKey,
 
   // API端点
-  endpoint: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  endpoint: aliyunBaseUrl,
 
   // 模型配置
   models: {

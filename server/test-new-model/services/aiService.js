@@ -2,15 +2,16 @@ const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '../../.env') });
 const { ProxyAgent, setGlobalDispatcher } = require('undici');
 const { z } = require('zod');
+const { getProxyUrl } = require('../../config/serve');
 
-// 配置本地代理支持 (国内访问 Google API)
-const proxyHost = process.env.PROXY_HOST || '127.0.0.1';
-const proxyPort = process.env.PROXY_PORT || '7897';
-const proxyUrl = process.env.HTTPS_PROXY || process.env.HTTP_PROXY || `http://${proxyHost}:${proxyPort}`;
-try {
-  setGlobalDispatcher(new ProxyAgent(proxyUrl));
-} catch (e) {
-  console.warn('[AI Service] ProxyAgent init error (ignored):', e.message);
+// 仅在显式配置代理时启用 ProxyAgent，避免服务器/容器内无代理时误连本地端口
+const proxyUrl = getProxyUrl();
+if (proxyUrl) {
+  try {
+    setGlobalDispatcher(new ProxyAgent(proxyUrl));
+  } catch (e) {
+    console.warn('[AI Service] ProxyAgent init error (ignored):', e.message);
+  }
 }
 
 // 缓存动态导入的 ESM 模块

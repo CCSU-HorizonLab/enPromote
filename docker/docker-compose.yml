@@ -11,13 +11,13 @@ services:
     container_name: enpromote-mongodb
     restart: unless-stopped
     ports:
-      - "${MONGODB_PORT:-27017}:27017"
+      - "127.0.0.1:${MONGODB_PORT:-27017}:27017"
     volumes:
       - mongodb_data:/data/db
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping')\" || exit 1"]
+      test: [ "CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping')\" || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -32,13 +32,13 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -72,15 +72,13 @@ services:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - SESSION_SECRET=${SESSION_SECRET:-enpromote_super_secret_session_key_2026}
-      # AI 模型服务（华为云 MaaS DeepSeek，可从 .env 自动继承）
-      - AI_BASE_URL=${AI_BASE_URL:-https://api.modelarts-maas.com/openai/v1}
+      # AI 模型服务密钥（可从 .env 自动继承）
+      - AI_BASE_URL=${AI_BASE_URL:-https://api.deepseek.com}
       - AI_API_KEY=${AI_API_KEY:-}
-      - AI_MODEL=${AI_MODEL:-deepseek-v4.1-flash-1017}
-      - AI_THINKING=${AI_THINKING:-false}
       - ALIYUN_API_KEY=${ALIYUN_API_KEY:-}
       - GOOGLE_GENERATIVE_AI_API_KEY=${GOOGLE_GENERATIVE_AI_API_KEY:-}
     ports:
-      - "${SERVER_PORT:-3000}:3000"
+      - "127.0.0.1:${SERVER_PORT:-3000}:3000"
     volumes:
       # 持久化用户上传头像与静态资源
       - avatars_data:/app/public/avatars
@@ -89,7 +87,7 @@ services:
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3000/', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\""]
+      test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:3000/', (res) => process.exit(res.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))\"" ]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -112,7 +110,7 @@ services:
     networks:
       - enpromote-network
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/healthz || exit 1"]
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:80/healthz || exit 1" ]
       interval: 20s
       timeout: 5s
       retries: 3

@@ -39,6 +39,9 @@ const userProgressRouter = require('./router/userProgress');
 
 const app = express();
 
+// 信任一层反向代理（如 Nginx），确保 req.ip 与协议识别准确
+app.set('trust proxy', 1);
+
 // CORS配置
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', req.headers.origin || '*');
@@ -73,7 +76,8 @@ app.use(session({
     }),
     cookie: {
         maxAge: 86400000, // 24小时
-        secure: process.env.NODE_ENV === 'production', // 生产环境使用 HTTPS
+        // 纯 HTTP 部署（无 HTTPS 证书）需保持 false；启用 HTTPS 后可设 COOKIE_SECURE=true
+        secure: process.env.COOKIE_SECURE === 'true',
         httpOnly: true,
         sameSite: 'lax' // 使用lax以支持同站请求
     }

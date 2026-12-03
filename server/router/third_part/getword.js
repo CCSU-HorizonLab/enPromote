@@ -4,9 +4,9 @@ const router = express.Router();
 const fs = require('fs');
 const path = require('path'); // 添加path模块
 const { HttpsProxyAgent } = require('https-proxy-agent');
-const { proxyurl, proxyProt } = require('../../config/serve');
-const proxy = `http://${proxyurl}:${proxyProt}`;
-const httpsAgent = new HttpsProxyAgent(proxy);
+const { getProxyUrl } = require('../../config/serve');
+const proxyUrl = getProxyUrl();
+const httpsAgent = proxyUrl ? new HttpsProxyAgent(proxyUrl) : undefined;
 const Word = require('../../modules/Word');
 const User = require('../../modules/User')
 
