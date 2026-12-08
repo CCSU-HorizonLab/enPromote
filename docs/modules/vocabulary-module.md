@@ -47,7 +47,8 @@
 | GET | `/api/word/getWordProgress` | 获取用户当前词汇学习位置（`cet4.position`） |
 | GET | `/api/word/getWordList` | 获取指定章节和索引的词表（优先对齐 `sceneVocabularies` 场景词库） |
 | POST | `/api/word/updateWordProgress` | 推进词汇进度，支持 `skipStudyRecord` 避免重复写日报 |
-| POST | `/api/word/submitReview` | 提交单词识别/复习结果（支持 `source: 'vocabulary' \| 'story' \| 'avg_boss'`） |
+| POST | `/api/word/submitReview` | 提交单条单词识别/复习结果（支持 `source: 'vocabulary' \| 'story' \| 'avg_boss'`） |
+| POST | `/api/word/submitBatchReview` | 批量提交整关单词复习结果（`items` 数组上限 200 条，闯关学习结束时一次性落库） |
 | GET | `/api/word/getReviewWords` | 获取当前待复习/已到期的单词列表 |
 | GET | `/api/word/getWordAudio` | 获取单词发音音频 |
 | POST | `/api/word/generateExample` | 生成并持久化单词例句（调用 `aliyunExampleGenerator_new.js`） |

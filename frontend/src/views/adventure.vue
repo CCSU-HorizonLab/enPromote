@@ -123,9 +123,9 @@
       </div>
 
       <!-- 使用词汇练习组件 -->
-      <VocabularyPractice v-if="!showLevelComplete" :words="vocabularyWords" :currentIndex="currentWordIndex"
-        @know="handleKnow" @vague="handleVague" @unknown="handleUnknown" @next="handleNext"
-        @complete="handleVocabularyComplete" />
+      <VocabularyPractice v-if="!showLevelComplete" :chapter="currentChapterId" :words="vocabularyWords"
+        :currentIndex="currentWordIndex" :deferReviewSubmit="true" @know="handleKnow" @vague="handleVague"
+        @unknown="handleUnknown" @next="handleNext" @back="backToMap" @complete="handleVocabularyComplete" />
       <div class="level-complete" v-if="showLevelComplete">
         <span class="complete-icon">完成</span>
         <h3>词汇学习完成</h3>
@@ -163,7 +163,7 @@
         <div class="mini-progress">{{ completedLevels }}/5</div>
       </div>
 
-      <SpellingPractice v-if="!showSpellingComplete" :words="spellingWords" :startIndex="0"
+      <SpellingPractice v-if="!showSpellingComplete" :chapter="currentChapterId" :words="spellingWords" :startIndex="0"
         @complete="handleSpellingComplete" @next="handleSpellingNext" @correct="handleSpellingCorrect"
         @incorrect="handleSpellingIncorrect" />
 
@@ -200,8 +200,9 @@
         <div class="mini-progress">{{ completedLevels }}/5</div>
       </div>
 
-      <ListeningPractice v-if="!showListeningComplete" :words="listeningWords" @complete="handleListeningComplete"
-        @correct="handleListeningCorrect" @incorrect="handleListeningIncorrect" />
+      <ListeningPractice v-if="!showListeningComplete" :chapter="currentChapterId" :words="listeningWords"
+        :deferReviewSubmit="true" @complete="handleListeningComplete" @correct="handleListeningCorrect"
+        @incorrect="handleListeningIncorrect" />
 
       <div class="level-complete" v-if="showListeningComplete">
         <span class="complete-icon">完成</span>
@@ -317,11 +318,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getUserInfo, changeInfo, switchChapter } from '@/api/auth'
-import { useRoute, useRouter } from 'vue-router'
-import { getReviewWords } from '@/api/word'
-import { toast } from '@/utils/toastService'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
+import { getReviewWords, submitBatchWordReview } from '@/api/word'
+import { toast, modal } from '@/utils/toastService'
+import { stopSpeechPlayback } from '@/utils/speechPlayer'
 
 import VocabularyPractice from '@/components/VocabularyPracticeNew.vue'
 import SpellingPractice from '@/components/SpellingPractice.vue'
@@ -442,7 +444,17 @@ const aiChatStartTime = ref(null)
 const showAILoadingModal = ref(false)
 const preloadedAIQuestions = ref(null)
 const aiQuestionAnswers = ref([]) // 存储用户答题记录
+const sessionAIQuestionAnswers = ref([]) // 当前未结算关卡内的临时答题记录
 const isAIQuestionsPreloaded = ref(false)
+
+const isLevelInProgress = computed(() => {
+  if (currentView.value === 'level-wordP') return !showLevelComplete.value
+  if (currentView.value === 'level-spellP') return !showSpellingComplete.value
+  if (currentView.value === 'level-listenP') return !showListeningComplete.value
+  if (currentView.value === 'level-customsP') return !showAIQuestionComplete.value
+  if (currentView.value === 'level-coverP') return !showAIChatComplete.value
+  return false
+})
 
 // 计算属性
 const currentVocabularyWord = computed(() => {
@@ -639,9 +651,48 @@ const enterLevel = (level) => {
   }
 }
 
-const backToMap = () => {
-  currentView.value = 'map'
+let activeExitConfirmPromise = null
+
+const confirmExitMidLevel = async () => {
+  if (!isLevelInProgress.value) return true
+  if (activeExitConfirmPromise) return activeExitConfirmPromise
+
+  activeExitConfirmPromise = modal
+    .confirm({
+      title: '退出关卡提醒',
+      message: '是否退出吗？这会丢失此关卡进度',
+      confirmText: '确认退出',
+      cancelText: '继续闯关',
+      closeOnClickOverlay: false
+    })
+    .then(() => true)
+    .catch(() => false)
+    .finally(() => {
+      activeExitConfirmPromise = null
+    })
+
+  return activeExitConfirmPromise
+}
+
+const resetStageTempState = () => {
+  stopSpeechPlayback()
   resetVocabularyPractice()
+  knownWords.value = 0
+  vagueWords.value = 0
+  unknownWords.value = 0
+  spellingWords.value = []
+  correctSpellings.value = 0
+  incorrectSpellings.value = 0
+  listeningWords.value = []
+  listeningStats.value = { total: 0, correct: 0, accuracy: 0 }
+  sessionAIQuestionAnswers.value = []
+}
+
+const backToMap = async () => {
+  const confirmed = await confirmExitMidLevel()
+  if (!confirmed) return
+  resetStageTempState()
+  currentView.value = 'map'
 }
 
 // 兼容 apiResponseMiddleware 包装后的响应 ({ success: true, code: 'SUCCESS' }) 与原始 { code: 200 }
@@ -791,19 +842,38 @@ const toggleMeaning = () => {
   showMeaning.value = !showMeaning.value
 }
 
-const handleKnow = (index, meta) => {
+const submitStageWordReviews = async (reviewItems = [], source = 'vocabulary') => {
+  if (!Array.isArray(reviewItems) || reviewItems.length === 0) return true
+  try {
+    const response = await submitBatchWordReview({
+      items: reviewItems,
+      source,
+      chapter: currentChapterId.value
+    })
+    const payload = response?.data
+    if (isApiSuccess(payload)) {
+      console.log(`✅ 本关 ${reviewItems.length} 条单词熟练度已批量提交`, payload.data)
+      return true
+    }
+    toast.warning(payload?.message || '部分单词熟练度同步失败，请稍后重试')
+    return false
+  } catch (error) {
+    console.error('批量提交单词熟练度失败:', error)
+    toast.warning('单词熟练度同步失败，请检查网络连接')
+    return false
+  }
+}
+
+const handleKnow = () => {
   knownWords.value++
-  if (meta?.word) saveVocabAssessments({ [meta.word]: 'know' })
 }
 
-const handleVague = (index, meta) => {
+const handleVague = () => {
   vagueWords.value++
-  if (meta?.word) saveVocabAssessments({ [meta.word]: 'vague' })
 }
 
-const handleUnknown = (index, meta) => {
+const handleUnknown = () => {
   unknownWords.value++
-  if (meta?.word) saveVocabAssessments({ [meta.word]: 'unknown' })
 }
 
 const handleNext = (index) => {
@@ -821,6 +891,7 @@ const handleVocabularyComplete = async (stats) => {
     if (stats.assessments) {
       saveVocabAssessments(stats.assessments, stats.chapter || currentChapterId.value)
     }
+    await submitStageWordReviews(stats.reviewItems, 'vocabulary')
   }
 
   // 记录学习活动到StudyRecord，使用实际的学习时长
@@ -1044,9 +1115,13 @@ const recordPracticeReport = async ({ module, startTime, wordsCount, accuracy })
   }
 }
 
-const handleSpellingComplete = async () => {
+const handleSpellingComplete = async (stats) => {
   const total = correctSpellings.value + incorrectSpellings.value
   const accuracy = total > 0 ? Math.round((correctSpellings.value / total) * 100) : 0
+
+  if (stats?.reviewItems?.length) {
+    await submitStageWordReviews(stats.reviewItems, 'vocabulary')
+  }
 
   await recordPracticeReport({
     module: 'spelling',
@@ -1162,6 +1237,9 @@ const startListeningPractice = async () => {
 
 const handleListeningComplete = async (stats) => {
   listeningStats.value = stats
+  if (stats?.reviewItems?.length) {
+    await submitStageWordReviews(stats.reviewItems, 'vocabulary')
+  }
   await recordPracticeReport({
     module: 'listening',
     startTime: listeningStartTime.value,
@@ -1190,6 +1268,7 @@ const startAIQuestionPractice = async () => {
     const activeChapter = currentChapterId.value
     currentPositionType.value = activeChapter
     aiQuestionStartTime.value = new Date()
+    sessionAIQuestionAnswers.value = []
 
     // 优先使用预加载的题目
     if (isAIQuestionsPreloaded.value && preloadedAIQuestions.value) {
@@ -1235,6 +1314,21 @@ const startAIQuestionPractice = async () => {
 
 const handleAIQuestionComplete = async (stats) => {
   aiQuestionStats.value = stats
+
+  if (sessionAIQuestionAnswers.value.length > 0) {
+    aiQuestionAnswers.value = [...aiQuestionAnswers.value, ...sessionAIQuestionAnswers.value]
+    try {
+      const savedAnswers = JSON.parse(localStorage.getItem(questionAnswersKey.value) || '[]')
+      localStorage.setItem(
+        questionAnswersKey.value,
+        JSON.stringify([...savedAnswers, ...sessionAIQuestionAnswers.value])
+      )
+    } catch {
+      // ignore storage quota errors
+    }
+    sessionAIQuestionAnswers.value = []
+  }
+
   await recordPracticeReport({
     module: 'aiPractice',
     startTime: aiQuestionStartTime.value,
@@ -1253,28 +1347,15 @@ const handleAIQuestionIncorrect = (index) => {
   // AI题目练习错误处理
 }
 
-// 处理AI题目答题记录
+// 处理AI题目答题记录（关卡完成前仅暂存内存，中途退出不写入本地进度）
 const handleAIQuestionAnswer = (answerData) => {
-  // 存储用户答题记录
-  aiQuestionAnswers.value.push({
-    questionIndex: answerData.questionIndex,
-    selectedAnswer: answerData.selectedAnswer,
-    correctAnswer: answerData.correctAnswer,
-    isCorrect: answerData.isCorrect,
-    timestamp: Date.now()
-  })
-
-  // 保存到localStorage
-  const savedAnswers = JSON.parse(localStorage.getItem(questionAnswersKey.value) || '[]')
-  savedAnswers.push({
+  sessionAIQuestionAnswers.value.push({
     ...answerData,
     chapter: currentChapterId.value,
     timestamp: Date.now()
   })
-  localStorage.setItem(questionAnswersKey.value, JSON.stringify(savedAnswers))
 
-  console.log('答题记录已保存:', answerData)
-  console.log('📊 当前答题统计:', answerStats.value)
+  console.log('临时记录答题:', answerData)
 }
 
 // 处理AI题目生成完成事件
@@ -1327,16 +1408,20 @@ const handleAIChatComplete = async (stats) => {
   }
 }
 
-const handleAIChatExit = (stats) => {
-  // 用户主动退出对话，不算完成，直接返回地图
-  console.log('用户主动退出AI对话，未完成任务')
+const handleAIChatExit = async (stats) => {
+  // 用户主动退出对话前先确认，避免误触丢失本关进度
+  const confirmed = await confirmExitMidLevel()
+  if (!confirmed) return
+
+  console.log('用户确认退出AI对话，未完成任务')
   aiChatStats.value = stats || {
     messageCount: 0,
     userMessages: 0,
     aiMessages: 0,
     completed: false
   }
-  backToMap()
+  resetStageTempState()
+  currentView.value = 'map'
 }
 
 const completeLevel = async (level) => {
@@ -1504,8 +1589,25 @@ const checkSavedAnswers = () => {
   }
 }
 
+const handleBeforeUnload = (event) => {
+  if (!isLevelInProgress.value) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+onBeforeRouteLeave(async () => {
+  if (!isLevelInProgress.value) return true
+  const confirmed = await confirmExitMidLevel()
+  if (confirmed) {
+    resetStageTempState()
+    currentView.value = 'map'
+  }
+  return confirmed
+})
+
 // 页面加载时获取用户信息
 onMounted(async () => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
   await loadUserInfo()
 
   // 检查预加载题目
@@ -1526,6 +1628,11 @@ onMounted(async () => {
     // 直接进入指定关卡
     enterLevel(levelParam)
   }
+})
+
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  stopSpeechPlayback()
 })
 </script>
 

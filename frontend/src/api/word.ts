@@ -92,6 +92,22 @@ function submitWordReview(data: WordPriorityData): Promise<ApiResponse> {
     });
 }
 
+export interface BatchWordReviewPayload {
+    items: WordPriorityData[];
+    source?: string;
+    sence?: string;
+    chapter?: string;
+}
+
+// 批量提交单词复习结果（用于关卡结束时统一保存熟练度）
+function submitBatchWordReview(data: BatchWordReviewPayload): Promise<ApiResponse> {
+    return request({
+        url: '/word/submitBatchReview',
+        method: 'post',
+        data
+    });
+}
+
 // 获取需要复习的单词（支持按章节筛选）
 function getReviewWords(params?: { chapter?: string }): Promise<ApiResponse> {
     return request({
@@ -124,6 +140,7 @@ export {
     getWordInfo, 
     getWordProgress, 
     submitWordReview,
+    submitBatchWordReview,
     submitWordReview as updateWordPriority,
     getReviewWords, 
     getWordAudio,

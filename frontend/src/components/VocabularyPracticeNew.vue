@@ -152,7 +152,7 @@
       </div>
 
       <div class="quick-actions">
-        <button class="quick-btn" @click="showAnswer = false; $emit('back')">
+        <button class="quick-btn" @click="$emit('back')">
           🏠 返回地图
         </button>
       </div>
@@ -183,6 +183,10 @@ const props = defineProps({
   words: {
     type: Array,
     default: () => []
+  },
+  deferReviewSubmit: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -202,6 +206,15 @@ const isFavorite = ref(false)
 const favoriteLoading = ref(false)
 const isPlayingExample = ref(false)
 const wordAssessments = ref({})
+const pendingReviewItems = ref({})
+
+watch(
+  () => props.words,
+  () => {
+    wordAssessments.value = {}
+    pendingReviewItems.value = {}
+  }
+)
 
 const revealAnswer = () => {
   showAnswer.value = true
@@ -571,16 +584,35 @@ const recordWordDecision = (status) => {
   const wordToQuery = currentWord.value
   if (!wordToQuery || wordToQuery === '加载中...' || wordToQuery === '本组单词学习完成') return
 
+  const wordItem = currentWordItem.value
+  const wordId = typeof wordItem === 'object' ? (wordItem?._id || wordItem?.wordId || '') : ''
+
   wordAssessments.value = {
     ...wordAssessments.value,
     [wordToQuery]: status
   }
 
-  updateWordPriority({
-    word: wordToQuery,
-    newStatus: status,
-    source: 'vocabulary'
-  })
+  pendingReviewItems.value = {
+    ...pendingReviewItems.value,
+    [wordToQuery]: {
+      wordId,
+      word: wordToQuery,
+      newStatus: status,
+      isCorrect: status === 'know',
+      source: 'vocabulary',
+      chapter: props.chapter
+    }
+  }
+
+  if (!props.deferReviewSubmit) {
+    updateWordPriority({
+      word: wordToQuery,
+      wordId: wordId || undefined,
+      newStatus: status,
+      source: 'vocabulary',
+      chapter: props.chapter
+    })
+  }
 
   emit(status, currentWordIndex.value, { word: wordToQuery, status })
   nextWord()
@@ -616,6 +648,7 @@ const nextWord = () => {
       vagueWords: vagueCount.value,
       unknownWords: unknownCount.value,
       assessments: { ...wordAssessments.value },
+      reviewItems: Object.values(pendingReviewItems.value),
       chapter: props.chapter,
       studyTime: Math.round(totalStudyTime.value * 100) / 100
     })

@@ -187,6 +187,14 @@ const props = defineProps({
   words: {
     type: Array,
     default: () => []
+  },
+  chapter: {
+    type: String,
+    default: 'A'
+  },
+  deferReviewSubmit: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -207,6 +215,7 @@ const isComplete = ref(false)
 const isCorrect = ref(false)
 const correctCount = ref(0)
 const showComplete = ref(false)
+const pendingReviewItems = ref({})
 
 // 计算属性
 const currentWord = computed(() => {
@@ -266,6 +275,13 @@ watch(currentWord, async (newWord) => {
     }
   }
 })
+
+watch(
+  () => props.words,
+  () => {
+    pendingReviewItems.value = {}
+  }
+)
 
 // 方法
 const resetWordState = async () => {
@@ -409,18 +425,35 @@ const checkAnswer = () => {
   isCorrect.value = userWord === correctWord
   isComplete.value = true
 
+  const wordText = currentWord.value.word
+  const wordId = currentWord.value._id || currentWord.value.wordId || ''
+  const nextStatus = isCorrect.value ? 'know' : 'unknown'
+
+  pendingReviewItems.value = {
+    ...pendingReviewItems.value,
+    [wordText]: {
+      wordId,
+      word: wordText,
+      newStatus: nextStatus,
+      isCorrect: isCorrect.value,
+      source: 'vocabulary',
+      chapter: props.chapter
+    }
+  }
+
   if (isCorrect.value) {
     correctCount.value++
     emit('correct', currentIndex.value)
-    updateWordPriority({
-      word: currentWord.value.word,
-      newStatus: 'know'
-    })
   } else {
     emit('incorrect', currentIndex.value)
+  }
+
+  if (!props.deferReviewSubmit) {
     updateWordPriority({
-      word: currentWord.value.word,
-      newStatus: 'unknown'
+      word: wordText,
+      wordId: wordId || undefined,
+      newStatus: nextStatus,
+      chapter: props.chapter
     })
   }
 }
@@ -439,7 +472,8 @@ const handleComplete = () => {
   emit('complete', {
     total: props.words.length,
     correct: correctCount.value,
-    accuracy: props.words.length > 0 ? Math.round((correctCount.value / props.words.length) * 100) : 0
+    accuracy: props.words.length > 0 ? Math.round((correctCount.value / props.words.length) * 100) : 0,
+    reviewItems: Object.values(pendingReviewItems.value)
   })
 }
 

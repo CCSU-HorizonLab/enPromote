@@ -132,6 +132,10 @@ const props = defineProps({
   startIndex: {
     type: Number,
     default: 0
+  },
+  chapter: {
+    type: String,
+    default: 'A'
   }
 })
 
@@ -150,6 +154,7 @@ const needsCorrection = ref(false)
 const correctionDone = ref(false)
 const correctionText = ref('')
 const correctionInputRef = ref(null)
+const pendingReviewItems = ref({})
 
 // 计算属性
 const progressPercentage = computed(() => {
@@ -213,6 +218,13 @@ const findPrevUnlockedIndex = (start) => {
 watch(currentWord, () => {
   resetWordState()
 })
+
+watch(
+  () => props.words,
+  () => {
+    pendingReviewItems.value = {}
+  }
+)
 
 const replaySpellingAudio = async () => {
   const word = currentWord.value?.word
@@ -296,11 +308,26 @@ const handleKeyPress = (event) => {
 }
 
 const checkSpelling = () => {
+  if (showResult.value || !currentWord.value) return
   const userWord = userInput.value.join('').toLowerCase()
   const correctWord = currentWord.value.word.toLowerCase()
 
   isCorrect.value = userWord === correctWord
   showResult.value = true
+
+  const wordText = currentWord.value.word
+  const wordId = currentWord.value._id || currentWord.value.wordId || ''
+  pendingReviewItems.value = {
+    ...pendingReviewItems.value,
+    [wordText]: {
+      wordId,
+      word: wordText,
+      newStatus: isCorrect.value ? 'know' : 'unknown',
+      isCorrect: isCorrect.value,
+      source: 'vocabulary',
+      chapter: props.chapter
+    }
+  }
 
   if (isCorrect.value) {
     emit('correct', currentIndex.value)
@@ -339,7 +366,10 @@ const nextWord = () => {
     currentIndex.value++
     emit('next', currentIndex.value)
   } else {
-    emit('complete')
+    emit('complete', {
+      total: props.words.length,
+      reviewItems: Object.values(pendingReviewItems.value)
+    })
   }
 }
 

@@ -181,6 +181,83 @@ async function updateUserWordStatus(userId, wordId, status, isCorrect, sence = '
   }
 }
 
+// 统一处理单条单词复习记录（供单个提交与关卡结束批量提交复用）
+async function processSingleWordReview(userid, item = {}, defaults = {}) {
+  const {
+    wordId,
+    word,
+    newStatus,
+    source = defaults.source,
+    sence = defaults.sence,
+    chapter = defaults.chapter
+  } = item || {};
+  let { isCorrect } = item || {};
+
+  const submittedWord = typeof word === 'string' ? word.trim() : '';
+  const submittedWordId = typeof wordId === 'string' ? wordId.trim() : wordId;
+  const requestedChapter = (sence || chapter) ? String(sence || chapter).trim().toUpperCase() : '';
+  const validSource = ['vocabulary', 'story', 'avg_boss'].includes(source) ? source : 'vocabulary';
+
+  if (typeof isCorrect !== 'boolean' && newStatus) {
+    isCorrect = ['know', 'mastered', 'learning'].includes(newStatus);
+  }
+
+  if ((!submittedWordId && !submittedWord) || typeof isCorrect !== 'boolean') {
+    const err = new Error('参数不完整');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  // 如果是直接传入单词字符串而不是wordId，需要先查找Word模型获取ID
+  let actualWordId = submittedWordId || submittedWord;
+  let resolvedWordDoc = null;
+  if (typeof actualWordId === 'string' && !actualWordId.match(/^[0-9a-fA-F]{24}$/)) {
+    const sceneMatch = findSceneWord(actualWordId, requestedChapter || null);
+    if (sceneMatch) {
+      resolvedWordDoc = await ensureSceneWordDoc(sceneMatch, sceneMatch.chapter);
+      actualWordId = resolvedWordDoc._id.toString();
+    } else {
+      const wordDoc = await Word.findOne({ word: actualWordId });
+      if (wordDoc) {
+        resolvedWordDoc = wordDoc;
+        actualWordId = wordDoc._id.toString();
+      } else {
+        // 如果找不到单词，创建一个新记录
+        const newWord = new Word({
+          word: actualWordId,
+          chineseMeaning: '',
+          chapter: requestedChapter || 'A',
+          scenario: requestedChapter === 'A' ? 'hotel' : 'vocabulary'
+        });
+        await newWord.save();
+        resolvedWordDoc = newWord;
+        actualWordId = newWord._id.toString();
+      }
+    }
+  } else if (actualWordId && !requestedChapter) {
+    resolvedWordDoc = await Word.findById(actualWordId);
+  }
+
+  const resolvedSence = requestedChapter || resolvedWordDoc?.chapter || findSceneWord(submittedWord)?.chapter || 'A';
+
+  // 确定状态
+  let status = newStatus;
+  if (!status) {
+    status = isCorrect ? 'know' : 'unknown';
+  }
+
+  await updateUserWordStatus(userid, actualWordId, status, isCorrect, resolvedSence, validSource);
+
+  return {
+    wordId: String(actualWordId),
+    word: submittedWord,
+    isCorrect,
+    status,
+    sence: resolvedSence,
+    source: validSource
+  };
+}
+
 // 提交单词复习结果
 router.post('/submitReview', async (req, res) => {
   try {
@@ -192,75 +269,14 @@ router.post('/submitReview', async (req, res) => {
       });
     }
 
-    const { wordId, word, newStatus, source, sence, chapter } = req.body;
-    let { isCorrect } = req.body;
-    const submittedWord = typeof word === 'string' ? word.trim() : '';
-    const submittedWordId = typeof wordId === 'string' ? wordId.trim() : wordId;
-    const requestedChapter = (sence || chapter) ? String(sence || chapter).trim().toUpperCase() : '';
-    const validSource = ['vocabulary', 'story', 'avg_boss'].includes(source) ? source : 'vocabulary';
-
-    if (typeof isCorrect !== 'boolean' && newStatus) {
-      isCorrect = ['know', 'mastered', 'learning'].includes(newStatus);
-    }
-
-    if ((!submittedWordId && !submittedWord) || typeof isCorrect !== 'boolean') {
-      return res.json({
-        code: 400,
-        message: '参数不完整'
-      });
-    }
-
-    // 如果是直接传入单词字符串而不是wordId，需要先查找Word模型获取ID
-    let actualWordId = submittedWordId || submittedWord;
-    let resolvedWordDoc = null;
-    if (typeof actualWordId === 'string' && !actualWordId.match(/^[0-9a-fA-F]{24}$/)) {
-      const sceneMatch = findSceneWord(actualWordId, requestedChapter || null);
-      if (sceneMatch) {
-        resolvedWordDoc = await ensureSceneWordDoc(sceneMatch, sceneMatch.chapter);
-        actualWordId = resolvedWordDoc._id.toString();
-      } else {
-        const wordDoc = await Word.findOne({ word: actualWordId });
-        if (wordDoc) {
-          resolvedWordDoc = wordDoc;
-          actualWordId = wordDoc._id.toString();
-        } else {
-          // 如果找不到单词，创建一个新记录
-          const newWord = new Word({
-            word: actualWordId,
-            chineseMeaning: '',
-            chapter: requestedChapter || 'A',
-            scenario: requestedChapter === 'A' ? 'hotel' : 'vocabulary'
-          });
-          await newWord.save();
-          resolvedWordDoc = newWord;
-          actualWordId = newWord._id.toString();
-        }
-      }
-    } else if (actualWordId) {
-      resolvedWordDoc = await Word.findById(actualWordId);
-    }
-
-    const resolvedSence = requestedChapter || resolvedWordDoc?.chapter || findSceneWord(submittedWord)?.chapter || 'A';
-
-    // 确定状态
-    let status = newStatus;
-    if (!status) {
-      if (isCorrect) {
-        status = 'know';
-      } else {
-        status = 'unknown';
-      }
-    }
-
-    // 更新单词状态
-    await updateUserWordStatus(userid, actualWordId, status, isCorrect, resolvedSence, validSource);
+    const result = await processSingleWordReview(userid, req.body);
 
     logUserAction(req, 'SUBMIT_REVIEW', {
       userId: userid,
-      wordId: actualWordId,
-      word,
-      isCorrect,
-      status
+      wordId: result.wordId,
+      word: result.word,
+      isCorrect: result.isCorrect,
+      status: result.status
     });
 
     res.json({
@@ -268,10 +284,98 @@ router.post('/submitReview', async (req, res) => {
       message: '提交成功'
     });
   } catch (error) {
+    if (error.statusCode === 400) {
+      return res.json({
+        code: 400,
+        message: error.message || '参数不完整'
+      });
+    }
     logApiError(req, error, 500);
     res.status(500).json({
       code: 500,
       message: '提交复习结果失败',
+      error: error.message
+    });
+  }
+});
+
+// 批量提交单词复习结果（关卡结束后一次性落库，减少频繁单条请求）
+router.post('/submitBatchReview', async (req, res) => {
+  try {
+    const userid = req.session.userid;
+    if (!userid) {
+      return res.status(401).json({
+        code: 401,
+        message: '请先登录'
+      });
+    }
+
+    const { items, source, sence, chapter } = req.body || {};
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        code: 400,
+        message: '批量复习记录不能为空'
+      });
+    }
+    if (items.length > 200) {
+      return res.status(400).json({
+        code: 400,
+        message: '单次批量提交最多支持 200 条记录'
+      });
+    }
+
+    const defaults = { source, sence, chapter };
+    let processedCount = 0;
+    const failures = [];
+
+    for (let i = 0; i < items.length; i += 1) {
+      const entry = items[i];
+      try {
+        await processSingleWordReview(userid, entry, defaults);
+        processedCount += 1;
+      } catch (itemError) {
+        failures.push({
+          index: i,
+          word: entry?.word || entry?.wordId || '',
+          message: itemError.message
+        });
+      }
+    }
+
+    if (processedCount === 0 && failures.length > 0) {
+      return res.status(400).json({
+        code: 400,
+        message: failures[0].message || '批量提交参数无效',
+        data: { total: items.length, processedCount: 0, failedCount: failures.length, failures }
+      });
+    }
+
+    logUserAction(req, 'SUBMIT_BATCH_REVIEW', {
+      userId: userid,
+      total: items.length,
+      processedCount,
+      failedCount: failures.length,
+      chapter: (sence || chapter || '').toString().toUpperCase(),
+      source: source || 'vocabulary'
+    });
+
+    res.json({
+      code: 200,
+      message: failures.length > 0
+        ? `批量提交完成（成功 ${processedCount}，失败 ${failures.length}）`
+        : '批量提交成功',
+      data: {
+        total: items.length,
+        processedCount,
+        failedCount: failures.length,
+        failures
+      }
+    });
+  } catch (error) {
+    logApiError(req, error, 500);
+    res.status(500).json({
+      code: 500,
+      message: '批量提交复习结果失败',
       error: error.message
     });
   }
