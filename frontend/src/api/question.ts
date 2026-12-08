@@ -52,7 +52,7 @@ export interface Question {
 interface GenerateQuestionParams {
     chapter?: string;
     level?: number;
-    aiProvider?: 'deepseek' | 'aliyun';  // AI提供商
+    aiProvider?: 'deepseek' | 'aliyun' | 'google' | 'custom';  // 可选AI提供商覆盖（默认走后台全局配置）
 }
 
 // 提交答案参数

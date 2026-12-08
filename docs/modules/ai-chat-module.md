@@ -6,7 +6,7 @@
 
 - **AI 自由对话与角色教练**：流式 SSE 对话，支持性格设定（`gentle` / `blunt` / `tsundere` / `cold` / `exaggerated`）与复习词强制穿插规则
 - **任务式场景对话**：第 5 关实战训练核心引擎，校验必用目标词汇完成度并生成 `completionReport`
-- **AI 动态题目与听力生成**：结合场景与错题弱项，支持 DeepSeek 与阿里云百炼双引擎切换生成题目及听力文本
+- **AI 动态题目与听力生成**：结合场景与错题弱项，通过统一 AI 网关动态生成题目与听力文本
 - **科大讯飞 ISE 口语评测**：基于 WebSocket 流式协议（`wss://ise-api.xfyun.cn/v2/open-ise`）对单词、句子、段落、自由说进行发音准确度、流利度、完整度与音素级评分；支持本地 `USE_MOCK_ISE=true` 离线 Mock
 - **AI 口语教练实时反馈**：结合讯飞评测低分维度与弱项单词，动态决策 `retry`（微片段跟读复练）或 `next`（进阶场景句）
 
@@ -45,10 +45,10 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/question/generate` | 生成第 4 关情景题（支持 `aiProvider: 'deepseek' \| 'aliyun'`） |
+| POST | `/api/question/generate` | 生成第 4 关情景题（默认使用后台统一配置模型；可选 `aiProvider` 覆盖） |
 | GET | `/api/question/list` | 查询用户题目列表 |
 | POST | `/api/question/submit` | 提交题目作答结果 |
-| POST | `/api/listening/generate` | 生成场景听力素材与理解题（使用阿里云百炼 `qwen-turbo`） |
+| POST | `/api/listening/generate` | 生成场景听力素材与理解题（统一走 `aiGateway` 当前激活模型） |
 
 ### 3. 口语评测接口 (`/api/oral` -> `server/router/oral.js`)
 
@@ -82,13 +82,14 @@
 
 ## 模型与环境变量配置说明
 
-项目不同 AI 路由当前使用的网关与环境变量如下（配置定义位于 `server/config/serve.js` 与 `server/config/aliyun.js`）：
+全站大语言模型调用已统一收敛到 **Vercel AI SDK** 网关（`server/services/aiGateway.js` + `server/modules/AiConfig.js`），不再在各业务路由中硬编码 `qwen-turbo` 或各自初始化 OpenAI 客户端：
 
-1. **DeepSeek / 通用 OpenAI 兼容网关**：读取 `AI_BASE_URL`（默认 `https://api.deepseek.com`）与 `AI_API_KEY`。
-   - `/api/question/generate` 在 `aiProvider='deepseek'` 时使用 `deepseekClient` + `'deepseek-chat'`。
-   - **维护注意**：`server/router/ai.js`（含 `/oralCoachFeedback`、`/aiChat` 等）目前初始化使用的是 `serve.js` 的 `baseUrl` + `apiKey`，但请求体中写死了 `model: 'qwen-turbo'`。本地若希望让 `ai.js` 正常工作，需保证 `AI_BASE_URL`/`AI_API_KEY` 与实际请求的模型名称一致（如改用阿里云百炼兼容端点，或将模型名改为对应平台模型）。
-2. **阿里云百炼 DashScope**：读取 `ALIYUN_API_KEY`（或 `DASHSCOPE_API_KEY`）与 `ALIYUN_BASE_URL`（默认 `https://dashscope.aliyuncs.com/compatible-mode/v1`），默认模型 `qwen-turbo`（用于 `/api/listening/generate`、`/api/question/generate` 阿里云通道及 `/api/word/generateExample`）。
-3. **Google Gemini (`@ai-sdk/google` + `ai`)**：读取 `GOOGLE_GENERATIVE_AI_API_KEY`，专用于 `server/test-new-model/` 下的模块 B AVG 角色扮演、语音直听转写与 `gemini-3.8-flash-lite-tts` 语音合成。
+1. **统一调度与后台热切换**：
+   - 普通用户端界面**不提供**模型切换选择器；管理员可通过后台接口 `GET /api/admin/ai-config` 查看已脱敏配置，并通过 `PUT /api/admin/ai-config` 热切换全站默认模型（`defaultModelId`）、AVG 模型（`avgTextModelId`）以及各提供商 Endpoint / Key override。
+   - 若数据库未设置覆盖，则按 `DEFAULT_AI_MODEL` -> `deepseek` -> `aliyun` -> `google` -> `custom` 自动选取首个有效 API Key 的提供商。
+2. **DeepSeek / 通用 OpenAI 兼容网关**：读取 `AI_BASE_URL`（默认 `https://api.deepseek.com`）与 `AI_API_KEY`。
+3. **阿里云百炼 DashScope**：读取 `ALIYUN_API_KEY`（或 `DASHSCOPE_API_KEY`）与 `ALIYUN_BASE_URL`（默认 `https://dashscope.aliyuncs.com/compatible-mode/v1`）。`server/config/serve.js` 已移除错误回退到 `AI_API_KEY` 的逻辑，避免未配置百炼 Key 时误发 DeepSeek Key 导致 `401`。
+4. **Google Gemini (`@ai-sdk/google`)**：读取 `GOOGLE_GENERATIVE_AI_API_KEY`；仅针对 Google 请求按 `PROXY_HOST` / `PROXY_PORT`（或 `HTTPS_PROXY`）创建局部 `undici.ProxyAgent`，不再调用 `setGlobalDispatcher()` 劫持国内接口流量。模块 B 的原生音频转写与 `gemini-3.8-flash-lite-tts` 语音合成同样复用该隔离代理。
 
 ---
 

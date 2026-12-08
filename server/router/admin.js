@@ -5,6 +5,7 @@ const AdminAuditLog = require('../modules/AdminAuditLog');
 const { requireAdmin, requireAdminOrManager } = require('../middleware/auth');
 const { logger, logApiError, logUserAction } = require('../utils/logger');
 const { recordAuditLog } = require('../utils/auditLog');
+const { getAdminAiConfig, updateAdminAiConfig, AiConfigError } = require('../services/aiGateway');
 
 const router = express.Router();
 // 使用字段白名单返回用户信息，避免把密码等凭据带到管理端。
@@ -329,6 +330,80 @@ router.patch('/users/:userId/status', requireAdmin, async (req, res) => {
         logger.error('管理员更新用户状态失败:', error);
         logApiError(req, error, 500);
         return res.status(500).json({ code: 500, message: '更新用户状态失败' });
+    }
+});
+
+// 获取统一 AI 网关与各提供商配置摘要（仅返回脱敏后的密钥状态，供管理端使用）
+router.get('/ai-config', async (req, res) => {
+    try {
+        const config = await getAdminAiConfig();
+        return res.json({
+            code: 200,
+            message: '获取 AI 配置成功',
+            data: config
+        });
+    } catch (error) {
+        logger.error('获取 AI 配置失败:', error);
+        logApiError(req, error, 500);
+        return res.status(500).json({ code: 500, message: '获取 AI 配置失败' });
+    }
+});
+
+// 切换平台默认模型或更新 AI 提供商配置（仅 admin 可写，并记录审计日志）
+router.put('/ai-config', requireAdmin, async (req, res) => {
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
+        const operator = {
+            userid: req.authUser?.id || req.session?.userid || null,
+            username: req.authUser?.username || req.session?.username || ''
+        };
+
+        const updatedConfig = await updateAdminAiConfig(body, operator);
+
+        // 审计明细只记录脱敏字段，绝不写入明文 API Key
+        const sanitizedProvidersAudit = {};
+        if (body.providers && typeof body.providers === 'object') {
+            for (const [providerId, cfg] of Object.entries(body.providers)) {
+                if (!cfg || typeof cfg !== 'object') continue;
+                sanitizedProvidersAudit[providerId] = {
+                    ...(cfg.baseUrl !== undefined ? { baseUrl: cfg.baseUrl } : {}),
+                    ...(cfg.defaultModel !== undefined ? { defaultModel: cfg.defaultModel } : {}),
+                    ...(cfg.label !== undefined ? { label: cfg.label } : {}),
+                    apiKeyUpdated: Boolean(typeof cfg.apiKey === 'string' && cfg.apiKey.trim()),
+                    apiKeyCleared: cfg.clearApiKey === true
+                };
+            }
+        }
+
+        await recordAuditLog(req, 'ADMIN_UPDATE_AI_CONFIG', {
+            targetType: 'ai_config',
+            targetId: 'default',
+            reason,
+            details: {
+                defaultModelId: updatedConfig.configuredDefaultModelId,
+                avgTextModelId: updatedConfig.configuredAvgTextModelId,
+                effectiveDefault: updatedConfig.effectiveDefault,
+                effectiveAvg: updatedConfig.effectiveAvg,
+                providers: sanitizedProvidersAudit
+            }
+        });
+
+        return res.json({
+            code: 200,
+            message: 'AI 配置已更新并立即生效',
+            data: updatedConfig
+        });
+    } catch (error) {
+        if (error instanceof AiConfigError) {
+            return res.status(error.statusCode || 400).json({
+                code: error.statusCode || 400,
+                message: error.message
+            });
+        }
+        logger.error('更新 AI 配置失败:', error);
+        logApiError(req, error, 500);
+        return res.status(500).json({ code: 500, message: '更新 AI 配置失败' });
     }
 });
 

@@ -1,28 +1,5 @@
 <div align="center">
 
-# 🌟 WordWise (enPromote)
-### 基于大模型与语音评测引擎的下一代沉浸式英语学习平台
-**Next-Gen AI-Powered Immersive English Learning & Oral Assessment Platform**
-
-[![Vue 3](https://img.shields.io/badge/Vue-3.5+-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org/) [![TypeScript](https://img.shields.io/badge/TypeScript-5.8+-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![Vite](https://img.shields.io/badge/Vite-6.2+-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/) [![Node.js](https://img.shields.io/badge/Node.js-18+-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![Express](https://img.shields.io/badge/Express-5.1+-000000?style=flat-square&logo=express&logoColor=white)](https://expressjs.com/) [![MongoDB](https://img.shields.io/badge/MongoDB-8.0+-47A248?style=flat-square&logo=mongodb&logoColor=white)](https://www.mongodb.com/) 
-[![DeepSeek](https://img.shields.io/badge/AI-DeepSeek%20%2F%20OpenAI-blue?style=flat-square&logo=openai&logoColor=white)](https://deepseek.com/)  [![iFlytek](https://img.shields.io/badge/ISE-iFlytek%20Speech-FF6B00?style=flat-square)](https://www.xfyun.cn/) [![License](https://img.shields.io/badge/License-ISC-green?style=flat-square)](LICENSE)
-
-<p align="center">
-  <b>让背单词不再枯燥，用真实语境与 AI 交互重构语言学习全链路</b>
-  <br />
-  从「机械识记」到「场景闯关」，从「不敢开口」到「AI 实战对话 & 智能口语发音评测」
-</p>
-
-[✨ 核心亮点与滑页](#-核心工程亮点与功能特性-feature-slides) •
-[🏗️ 系统架构与技术栈](#️-系统架构与技术栈) •
-[📂 目录结构](#-项目目录结构) •
-[🚀 快速启动](#-快速启动) •
-[🗺️ 路线图](#️-产品演进与路线图-roadmap)
-
----
-
-</div>
-
 ## 📖 项目简介
 
 **WordWise (enPromote)** 是一款专为中文母语学习者打造的**多维沉浸式英语学习平台**。
@@ -170,7 +147,9 @@ enPromote/
 ## 🚀 快速启动
 
 ### 1. 环境准备
+
 确保您的本地开发环境满足以下要求：
+
 * **Node.js**: >= 18.0.0
 * **MongoDB**: >= 6.0 (本地运行或云端实例)
 * **包管理器**: npm (>= 9.0) 或 pnpm / yarn
@@ -239,11 +218,11 @@ npm run seed:users
 
 脚本会创建以下开发账号：
 
-| 角色 | 用户名 | 默认密码 | 后台权限 |
-|---|---|---|---|
-| 管理员 | `admin-local-test` | `000000` | 完整后台权限，可启用/禁用普通用户 |
-| 运营人员 | `manager` | `Manager@123456` | 后台只读，可查看用户与统计 |
-| 普通用户 | `a` | `000000` | 仅学习平台，不能进入后台 |
+| 角色     | 用户名               | 默认密码           | 后台权限                          |
+| -------- | -------------------- | ------------------ | --------------------------------- |
+| 管理员   | `admin-local-test` | `000000`         | 完整后台权限，可启用/禁用普通用户 |
+| 运营人员 | `manager`          | `Manager@123456` | 后台只读，可查看用户与统计        |
+| 普通用户 | `a`                | `000000`         | 仅学习平台，不能进入后台          |
 
 如果账号已经存在但密码不对，执行：
 
@@ -260,6 +239,7 @@ npm run seed:users:reset
 打开两个终端窗口分别运行：
 
 #### 终端 1：启动后端服务
+
 ```bash
 cd server
 npm start
@@ -267,6 +247,7 @@ npm start
 ```
 
 #### 终端 2：启动前端工程
+
 ```bash
 cd frontend
 npm run dev
@@ -280,14 +261,18 @@ npm run dev
 ## 📦 生产部署建议
 
 ### 前端构建
+
 ```bash
 cd frontend
 npm run build
 ```
+
 构建文件将输出到 `frontend/dist/`，可使用 Nginx、Vercel 或 Caddy 进行静态资源托管，并在 Nginx 中配置 `/api/` 转发至后端端口。
 
 ### 后端生产启动
+
 推荐使用 **PM2** 进行守护进程管理与负载均衡：
+
 ```bash
 cd server
 npm install -g pm2
@@ -300,9 +285,9 @@ NODE_ENV=production pm2 start app.js --name "wordwise-backend"
 
 根据深度产品架构评审与学习科学理论，平台正在规划并推进以下优化升级：
 
-- [x] **5关递进学习微循环** 与 **任务式 AI 场景对话**
-- [x] **科大讯飞 ISE 口语评测集成** 与 **Mock 开发支持**
-- [x] **多支线角色剧情系统** 与 **多模态任务执行器**
+- [X] **5关递进学习微循环** 与 **任务式 AI 场景对话**
+- [X] **科大讯飞 ISE 口语评测集成** 与 **Mock 开发支持**
+- [X] **多支线角色剧情系统** 与 **多模态任务执行器**
 - [ ] **🎯 闯关与口语深度打通 (P0)**：口语跟读与实战测评自动引用当前关卡核心词汇，形成「听说读写用」一体化闭环
 - [ ] **⚡ 自适应跳关机制 (P0)**：引入 30 秒前置水平轻量快测，对高掌握度学员智能跳过前置重复步骤，直奔实战
 - [ ] **📝 交互对话复盘卡 (P1)**：实战对话后生成雷达评价，标明“目标词地道运用度”与“语法/用词润色建议”
@@ -314,6 +299,7 @@ NODE_ENV=production pm2 start app.js --name "wordwise-backend"
 ## 🤝 贡献与交流
 
 欢迎提交 Issue 或 Pull Request 来帮助我们改进 WordWise！
+
 1. Fork 本项目仓库
 2. 创建您的特性分支 (`git checkout -b feature/AmazingFeature`)
 3. 提交您的修改 (`git commit -m 'Add some AmazingFeature'`)

@@ -46,12 +46,12 @@ function getChapterWords(params: WordListParams): Promise<{ data: { code: number
     });
 }
 
-// 生成章节对应的AI题目
+// 生成章节对应的AI题目（默认使用后端管理端配置的当前激活模型）
 function generateChapterQuestions(data: AIQuestionParams & { aiProvider?: string }): Promise<any> {
     return request.post('/question/generate', {
         chapter: data.chapter,
         level: 4, // 固定为第四关
-        aiProvider: data.aiProvider || 'aliyun' // 默认使用阿里云百炼
+        ...(data.aiProvider ? { aiProvider: data.aiProvider } : {})
     });
 }
 

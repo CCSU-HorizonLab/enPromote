@@ -170,6 +170,10 @@ const props = withDefaults(defineProps<Props>(), {
   data: () => []
 });
 
+const emit = defineEmits<{
+  (e: 'period-change', days: number): void;
+}>();
+
 // 状态
 const selectedPeriod = ref(7);
 const showFilterPanel = ref(false);
@@ -425,8 +429,8 @@ const exportChart = (): void => {
 };
 
 // 监听周期变化
-watch(selectedPeriod, () => {
-  // 这里可以触发父组件更新数据
+watch(selectedPeriod, (val) => {
+  emit('period-change', val);
 });
 </script>
 

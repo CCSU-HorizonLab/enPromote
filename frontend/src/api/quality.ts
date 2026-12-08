@@ -67,11 +67,15 @@ interface AxiosApiResponse<T = any> {
  * @param days - 获取趋势数据的天数，默认为7天
  * @returns 返回一个Promise，解析为学习质量评估数据
  */
-function getStudyQualityAssessment(date?: string, days?: number): Promise<AxiosApiResponse<ApiResponse<StudyQualityAssessment>>> {
+function getStudyQualityAssessment(date?: string, days?: number, mock?: boolean): Promise<AxiosApiResponse<ApiResponse<StudyQualityAssessment>>> {
+  const params: Record<string, any> = { date, days };
+  if (mock !== undefined) {
+    params.mock = String(mock);
+  }
   return request({
     url: '/report/quality',
     method: 'get',
-    params: { date, days }
+    params
   });
 }
 

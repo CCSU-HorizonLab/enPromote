@@ -24,8 +24,8 @@ WordWise 是一个面向中文学习者的沉浸式英语学习 Web 应用。系
 
 - **MongoDB**：用户账号、角色与章节进度、词库与记忆状态（`Word` / `UserWord`）、学习日报（`StudyRecord`）、AI 会话、好友聊天与后台审计日志
 - **Redis**：预留缓存组件（`config/redis.js` / `utils/redisCache.js`），Docker 编排已自带并开启 AOF 持久化（当前主业务限流/会话仍以内存与 MongoStore 为主）
-- **Google Gemini (`@ai-sdk/google` + `ai`)**：模块 B AVG 对白演绎、礼貌评估、原生音频转写及 `gemini-3.8-flash-lite-tts` 语音合成
-- **DeepSeek / 阿里云百炼 DashScope (`openai` 兼容客户端)**：AI 自适应出题、例句生成、听力生成、AI 自由/任务对话及口语教练反馈
+- **统一 AI 网关 (`ai` + `@ai-sdk/google` + `@ai-sdk/openai-compatible` -> `server/services/aiGateway.js`)**：统一调度 DeepSeek、阿里云百炼 DashScope、Google Gemini 与自定义 OpenAI 兼容接口，覆盖 AI 对话、出题、听力、例句、口语教练反馈及模块 B AVG 对白/结构化结算；代理（`ProxyAgent`）严格隔离给 Google 请求
+- **Google Gemini 多模态语音直连 (`server/test-new-model/services/`)**：模块 B 原生音频转写与 `gemini-3.8-flash-lite-tts` 语音合成
 - **科大讯飞 ISE（或 `USE_MOCK_ISE=true` 离线 Mock）**：WebSocket 流式英文发音多维评分
 
 ---
@@ -53,7 +53,7 @@ enPromote/
 │   ├── modules/                       # Mongoose 模型与服务（User, Word, UserWord, AdminAuditLog 等）
 │   ├── router/                        # REST API 路由切片
 │   ├── scripts/                       # 运维脚本（seedUsers.js, migrateLegacyUserFields.js 等）
-│   ├── services/                      # 讯飞 ISE / Mock ISE / 验证码邮件 / 词汇学习服务
+│   ├── services/                      # 统一 AI 网关 (aiGateway)、讯飞 ISE / Mock ISE / 验证码邮件 / 词汇学习服务 / 学习报告 Mock
 │   ├── test-new-model/                # 模块 B AVG 博弈沙盘引擎、路由与剧本资产（scenarioGraph / npcProfiles）
 │   ├── utils/                         # logger / logViewer / auditLog / loginThrottle / sceneWordSync / spacedRepetition
 │   ├── word/ & vocabulary/            # CET-4 等静态词库 JSON

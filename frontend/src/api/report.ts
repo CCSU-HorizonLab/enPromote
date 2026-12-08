@@ -106,17 +106,35 @@ interface AxiosApiResponse<T = any> {
   config: any;
 }
 
+// 获取学习报告后端 Mock 默认开关配置
+export interface ReportConfig {
+  useMockReport: boolean;
+}
+
+const buildMockParams = (mock?: boolean): { mock?: string } => {
+  if (mock === undefined) return {};
+  return { mock: String(mock) };
+};
+
+function getReportConfig(): Promise<AxiosApiResponse<ApiResponse<ReportConfig>>> {
+  return request({
+    url: '/report/config',
+    method: 'get'
+  });
+}
+
 // 获取每日学习报告
 /**
  * 获取指定日期的每日学习报告
  * @param date - 日期，格式: YYYY-MM-DD，默认为今天
+ * @param mock - 可选覆盖是否返回 Mock 数据
  * @returns 返回一个Promise，解析为每日学习报告数据
  */
-function getDailyStudyReport(date?: string): Promise<AxiosApiResponse<ApiResponse<DailyStudyReport>>> {
+function getDailyStudyReport(date?: string, mock?: boolean): Promise<AxiosApiResponse<ApiResponse<DailyStudyReport>>> {
   return request({
     url: '/report/daily',
     method: 'get',
-    params: { date }
+    params: { date, ...buildMockParams(mock) }
   });
 }
 
@@ -125,13 +143,14 @@ function getDailyStudyReport(date?: string): Promise<AxiosApiResponse<ApiRespons
  * 获取指定时间范围内的学习进度趋势
  * @param startDate - 开始日期，格式: YYYY-MM-DD
  * @param endDate - 结束日期，格式: YYYY-MM-DD
+ * @param mock - 可选覆盖是否返回 Mock 数据
  * @returns 返回一个Promise，解析为学习进度趋势数据数组
  */
-function getStudyProgressTrend(startDate: string, endDate: string): Promise<AxiosApiResponse<ApiResponse<StudyProgressTrend[]>>> {
+function getStudyProgressTrend(startDate: string, endDate: string, mock?: boolean): Promise<AxiosApiResponse<ApiResponse<StudyProgressTrend[]>>> {
   return request({
     url: '/report/trend',
     method: 'get',
-    params: { startDate, endDate }
+    params: { startDate, endDate, ...buildMockParams(mock) }
   });
 }
 
@@ -140,53 +159,61 @@ function getStudyProgressTrend(startDate: string, endDate: string): Promise<Axio
  * 获取指定时间范围内的学习效率趋势
  * @param startDate - 开始日期，格式: YYYY-MM-DD
  * @param endDate - 结束日期，格式: YYYY-MM-DD
+ * @param mock - 可选覆盖是否返回 Mock 数据
  * @returns 返回一个Promise，解析为学习效率趋势数据数组
  */
-function getEfficiencyTrend(startDate: string, endDate: string): Promise<AxiosApiResponse<ApiResponse<EfficiencyTrend[]>>> {
+function getEfficiencyTrend(startDate: string, endDate: string, mock?: boolean): Promise<AxiosApiResponse<ApiResponse<EfficiencyTrend[]>>> {
   return request({
     url: '/report/efficiency-trend',
     method: 'get',
-    params: { startDate, endDate }
+    params: { startDate, endDate, ...buildMockParams(mock) }
   });
 }
 
 // 获取历史对比数据
 /**
  * 获取用户的历史对比数据
+ * @param mock - 可选覆盖是否返回 Mock 数据
  * @returns 返回一个Promise，解析为历史对比数据
  */
-function getHistoricalComparison(): Promise<AxiosApiResponse<ApiResponse<HistoricalComparison>>> {
+function getHistoricalComparison(mock?: boolean): Promise<AxiosApiResponse<ApiResponse<HistoricalComparison>>> {
   return request({
     url: '/report/historical-comparison',
-    method: 'get'
+    method: 'get',
+    params: buildMockParams(mock)
   });
 }
 
 // 获取成就列表
 /**
  * 获取用户的成就列表
+ * @param mock - 可选覆盖是否返回 Mock 数据
  * @returns 返回一个Promise，解析为成就数据数组
  */
-function getAchievements(): Promise<AxiosApiResponse<ApiResponse<Achievement[]>>> {
+function getAchievements(mock?: boolean): Promise<AxiosApiResponse<ApiResponse<Achievement[]>>> {
   return request({
     url: '/report/achievements',
-    method: 'get'
+    method: 'get',
+    params: buildMockParams(mock)
   });
 }
 
 // 获取学习建议
 /**
  * 获取个性化学习建议
+ * @param mock - 可选覆盖是否返回 Mock 数据
  * @returns 返回一个Promise，解析为学习建议数据
  */
-function getStudySuggestions(): Promise<AxiosApiResponse<ApiResponse<{ suggestions: StudySuggestion[] }>>> {
+function getStudySuggestions(mock?: boolean): Promise<AxiosApiResponse<ApiResponse<{ suggestions: StudySuggestion[] }>>> {
   return request({
     url: '/report/suggestions',
-    method: 'get'
+    method: 'get',
+    params: buildMockParams(mock)
   });
 }
 
 export {
+  getReportConfig,
   getDailyStudyReport,
   getStudyProgressTrend,
   getEfficiencyTrend,

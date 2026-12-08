@@ -958,8 +958,7 @@ const startAIQuestionPreload = async ({ silent = false } = {}) => {
       },
       body: JSON.stringify({
         chapter: activeChapter,
-        level: 4,
-        aiProvider: 'aliyun'
+        level: 4
       })
     })
 

@@ -40,8 +40,9 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/api/report/config` | 获取学习报告后端 `USE_MOCK_REPORT` 默认开关配置 |
 | POST | `/api/report/record` | 写入单次学习活动（模块类型、时长、词数、正确率） |
-| GET | `/api/report/daily` | 获取指定日期的每日学习报告 |
+| GET | `/api/report/daily` | 获取指定日期的每日学习报告（支持 `?mock=true\|false` 或 `USE_MOCK_REPORT=true`） |
 | GET | `/api/report/trend` | 获取多日学习数量与时长趋势 |
 | GET | `/api/report/efficiency-trend` | 获取学习效率（每分钟词数、掌握率等）变化趋势 |
 | GET | `/api/report/historical-comparison` | 获取周期对比（今日 vs 历史基线） |
@@ -116,8 +117,9 @@
 2. **遗忘曲线与回流词优先级加权**：
    - `reviewPlan.js` 调用 `utils/spacedRepetition.js` 按 `priority` 降序与 `nextReviewTime` 计算每日待复习清单；
    - 模块 B 结算界面一键同步的核心金句词会设置 `dueNow: true` 且 `priority >= 6`，使刚暴露出的口语表达短板立刻进入最近一次复习队列。
-3. **多源质量评估**：
+3. **多源质量评估与 Mock 演示开关**：
    - `report_new.js` 与 `StudyRecordService.js` 会结合 `UserWord` 掌握比例、`StudyRecord.sessions` 的拼写准确率与听力完成率，以及 `User.checkIn` 连续天数综合计算学习质量与改善建议（对应历史参考草稿 `report_quality.js` 的逻辑已合并入 `report_new.js`）。
+   - `server/services/mockReportService.js` 提供纯内存、按日期确定性生成的 Mock 演示数据，不写入数据库。可通过 `USE_MOCK_REPORT=true` 环境变量开启默认 Mock，或在 `/daily-report` 页面顶部一键切换（通过 `?mock=true|false` 覆盖）。
 
 ---
 

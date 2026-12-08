@@ -1,37 +1,11 @@
-const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '../../.env') });
-const { ProxyAgent, setGlobalDispatcher } = require('undici');
 const { z } = require('zod');
-const { getProxyUrl } = require('../../config/serve');
+const {
+  generateAiObject,
+  googleFetch,
+  getGoogleRuntimeSettings
+} = require('../../services/aiGateway');
 
-// 仅在显式配置代理时启用 ProxyAgent，避免服务器/容器内无代理时误连本地端口
-const proxyUrl = getProxyUrl();
-if (proxyUrl) {
-  try {
-    setGlobalDispatcher(new ProxyAgent(proxyUrl));
-  } catch (e) {
-    console.warn('[AI Service] ProxyAgent init error (ignored):', e.message);
-  }
-}
-
-// 缓存动态导入的 ESM 模块
-let aiModule = null;
-let googleModule = null;
-
-async function getAi() {
-  if (!aiModule) {
-    aiModule = await import('ai');
-  }
-  if (!googleModule) {
-    googleModule = await import('@ai-sdk/google');
-  }
-  return {
-    ...aiModule,
-    google: googleModule.google
-  };
-}
-
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_AUDIO_MODEL = 'gemini-2.5-flash';
 
 /**
  * 玩家与 NPC 日常对白交互 (语用天平实时评估)
@@ -56,7 +30,6 @@ async function chatWithNpc({
 - Already resolved in an earlier turn?: ${twistAlreadyAddressed ? 'YES (keep twistAddressed=true while continuing the booking conversation naturally)' : 'NO (strictly verify if THIS message directly addresses the twist!)'}
 - Anti-Rote-Memorization Check: If the player simply recites a memorized 1st-run script (e.g., only saying "LON-88219" or "backup terminal" without acknowledging the new issue you just raised over the phone), set twistAddressed=false, reply in-character pressing them to answer the issue, and point out in toneFeedback that they missed the NG+ twist.\n`
     : '';
-  const { generateObject, google } = await getAi();
   const ctx = scenario.dramaticContext;
 
   const weaponsList = (scenario.inventoryWeapons || []).map(w => `"${w.phrase}" (${w.meaning})`).join(', ');
@@ -114,8 +87,8 @@ ${twistPromptBlock}[Instructions]:
     content: m.content
   }));
 
-  const res = await generateObject({
-    model: google(DEFAULT_MODEL),
+  const res = await generateAiObject({
+    target: 'avg',
     system: systemPrompt,
     messages: [
       ...formattedMessages,
@@ -132,8 +105,6 @@ ${twistPromptBlock}[Instructions]:
  * 根据最终折服度总分（3星/2星/1星），生成 NPC 的最终台词与【单句破局金句】
  */
 async function generateSettlementReceipt({ scenario, npc, history, finalStatement, settlement }) {
-  const { generateObject, google } = await getAi();
-
   const systemPrompt = `
 You are the Game Master for an English-learning AVG.
 Player completed their negotiation with NPC ${npc.name}.
@@ -169,8 +140,8 @@ ${settlement.title}: ${settlement.storyText}
     })
   });
 
-  const res = await generateObject({
-    model: google(DEFAULT_MODEL),
+  const res = await generateAiObject({
+    target: 'avg',
     system: systemPrompt,
     prompt: `Player's concluding statement was: "${finalStatement}". Generate the closing receipt details.`,
     schema
@@ -188,15 +159,17 @@ ${settlement.title}: ${settlement.storyText}
  */
 async function transcribeUserAudio({ audioBase64, mimeType = 'audio/webm' }) {
   if (!audioBase64) return '';
-  const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-  if (!apiKey) {
+  const googleCfg = await getGoogleRuntimeSettings();
+  if (!googleCfg.configured || !googleCfg.apiKey) {
     throw new Error('GOOGLE_GENERATIVE_AI_API_KEY 未配置，无法调用语音转写');
   }
 
   const cleanBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
   const cleanMime = mimeType.split(';')[0].trim();
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_MODEL}:generateContent?key=${apiKey}`;
+  const baseEndpoint = googleCfg.baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
+  const modelName = googleCfg.defaultModel || DEFAULT_AUDIO_MODEL;
+  const url = `${baseEndpoint}/models/${modelName}:generateContent?key=${googleCfg.apiKey}`;
   const payload = {
     contents: [
       {
@@ -215,8 +188,7 @@ async function transcribeUserAudio({ audioBase64, mimeType = 'audio/webm' }) {
     ]
   };
 
-  const { fetch } = require('undici');
-  const res = await fetch(url, {
+  const res = await googleFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)

@@ -1,20 +1,6 @@
-const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '../../../server/.env') });
-const { ProxyAgent, fetch, setGlobalDispatcher } = require('undici');
-const { getProxyUrl } = require('../../config/serve');
-
-// 仅在显式配置代理时启用 ProxyAgent，避免服务器/容器内无代理时误连本地端口
-const proxyUrl = getProxyUrl();
-if (proxyUrl) {
-  try {
-    setGlobalDispatcher(new ProxyAgent(proxyUrl));
-  } catch (e) {
-    console.warn('[TTS Service] Proxy setup warning:', e.message);
-  }
-}
+const { googleFetch, getGoogleRuntimeSettings } = require('../../services/aiGateway');
 
 const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
-const API_KEY = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
 
 // 内存音频缓存 (避免相同文本重复调用 API，降低延迟并省流)
 const audioCache = new Map();
@@ -48,7 +34,8 @@ async function generateSpeech({ text, voiceName = 'Charon' }) {
   const cleanText = sanitizeSpeechText(text);
   if (!cleanText) return null;
 
-  if (!API_KEY) {
+  const googleCfg = await getGoogleRuntimeSettings();
+  if (!googleCfg.configured || !googleCfg.apiKey) {
     console.warn('[TTS Service] GOOGLE_GENERATIVE_AI_API_KEY is missing, TTS skipped.');
     return null;
   }
@@ -59,7 +46,8 @@ async function generateSpeech({ text, voiceName = 'Charon' }) {
   }
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent?key=${API_KEY}`;
+    const baseEndpoint = googleCfg.baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
+    const url = `${baseEndpoint}/models/${TTS_MODEL}:generateContent?key=${googleCfg.apiKey}`;
     const payload = {
       contents: [
         {
@@ -79,7 +67,7 @@ async function generateSpeech({ text, voiceName = 'Charon' }) {
       }
     };
 
-    const res = await fetch(url, {
+    const res = await googleFetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'

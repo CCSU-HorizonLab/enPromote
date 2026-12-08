@@ -4,9 +4,7 @@ const { Question, QUESTION_TYPES, DIFFICULTY_LEVELS } = require('../modules/Ques
 const UserWord = require('../modules/UserWord');
 const Word = require('../modules/Word');
 const User = require('../modules/User');
-const { OpenAI } = require('openai');
-const { apiKey, baseUrl } = require('../config/serve');
-const aliyunConfig = require('../config/aliyun');
+const { generateAiText, AiConfigError } = require('../services/aiGateway');
 const { logger } = require('../utils/logger');
 const { getSceneWordBank } = require('../config/sceneVocabularies');
 const { ensureSceneWordDoc } = require('../utils/sceneWordSync');
@@ -69,20 +67,7 @@ function validateAndFixCorrectAnswer(correctAnswer, options) {
   return correctAnswer;
 }
 
-// DeepSeek AI客户端
-const deepseekClient = new OpenAI({
-  baseURL: baseUrl,
-  apiKey
-});
-
-// 阿里云百炼客户端
-const aliyunClient = new OpenAI({
-  baseURL: aliyunConfig.endpoint,
-  apiKey: aliyunConfig.apiKey,
-  defaultHeaders: {
-    'X-DashScope-SSE': 'disable'  // 禁用SSE流式响应
-  }
-});
+// 统一通过 aiGateway 调度大语言模型，由后台配置/环境变量决定默认提供商
 
 // 第四关AI生成题目提示词模板
 const LEVEL_4_PROMPT_TEMPLATE = (chapter, scenario, wordList) => `你是一名专业的英语教育专家，擅长为ESL（英语作为第二语言）学习者创建${scenario}场景的练习材料。
@@ -278,13 +263,15 @@ router.post('/generate', async (req, res) => {
       });
     }
 
-    const { chapter = 'A', level = 4, aiProvider = 'deepseek' } = req.body;
+    const { chapter = 'A', level = 4 } = req.body;
+    const requestedProvider =
+      typeof req.body.aiProvider === 'string' ? req.body.aiProvider.trim().toLowerCase() : '';
 
-    // 验证AI提供商
-    if (!['deepseek', 'aliyun'].includes(aiProvider)) {
+    // 仅当调用方显式指定 aiProvider 时才校验并覆盖，默认走管理端统一的当前模型
+    if (requestedProvider && !['deepseek', 'aliyun', 'google', 'custom'].includes(requestedProvider)) {
       return res.json({
         code: 400,
-        message: '无效的AI提供商，请选择 deepseek 或 aliyun'
+        message: '无效的AI提供商，请选择 deepseek、aliyun、google 或 custom'
       });
     }
 
@@ -372,27 +359,20 @@ router.post('/generate', async (req, res) => {
     let prompt = LEVEL_4_PROMPT_TEMPLATE(chapter, scenario, validWordList);
     prompt += '\n\nIMPORTANT: Do not generate translation, writing, or listening_comprehension questions. Only generate multiple_choice, fill_in_blank, scenario_dialogue, cloze_test, and true_false.';
 
-    logger.info(`生成第四关题目 - 用户: ${userid}, 章节: ${chapter}, 单词数: ${validWordList.length}, AI提供商: ${aiProvider}`);
+    logger.info(
+      `生成第四关题目 - 用户: ${userid}, 章节: ${chapter}, 单词数: ${validWordList.length}, 请求提供商: ${requestedProvider || 'auto(active-config)'}`
+    );
 
-    // 根据提供商选择AI客户端和模型
-    const client = aiProvider === 'aliyun' ? aliyunClient : deepseekClient;
-    const model = aiProvider === 'aliyun' ? aliyunConfig.defaultModel : 'deepseek-chat';
-
-    // 调用AI生成题目
-    const completion = await client.chat.completions.create({
-      messages: [
-        { role: 'system', content: prompt }
-      ],
-      model: model,
-      stream: false,
-      max_tokens: 4096,  // 限制最大token数，避免生成过长内容
-      temperature: 0.6,  // 控制随机性，0.0-1.0之间，值越高越随机（降低以提高稳定性）
-      top_p: 0.9,       // 控制多样性，0.0-1.0之间
-      presence_penalty: 0.3,  // 鼓励话题多样性
-      frequency_penalty: 0.3  // 减少重复内容
+    const completion = await generateAiText({
+      system: prompt,
+      prompt: `请严格按上述 JSON 结构为【${scenario}】生成英文情景练习题。`,
+      maxOutputTokens: 4096,
+      temperature: 0.6,
+      ...(requestedProvider ? { provider: requestedProvider } : {})
     });
 
-    let aiResponse = completion.choices[0].message.content;
+    logger.info(`第四关题目生成使用模型: ${completion.modelId}`);
+    let aiResponse = completion.text;
 
     // 清理AI返回的内容
     if (aiResponse.includes('```json')) {

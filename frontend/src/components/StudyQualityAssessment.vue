@@ -32,7 +32,7 @@
     </section>
 
     <section class="quality-trend-section">
-      <InteractiveTrendChart :data="qualityData.trend" />
+      <InteractiveTrendChart :data="qualityData.trend" @period-change="handlePeriodChange" />
     </section>
 
     <section class="quality-suggestions-section" v-if="displaySuggestions.length > 0">
@@ -44,12 +44,12 @@
           class="suggestion-card"
           v-for="(suggestion, index) in displaySuggestions"
           :key="index"
-          :class="`priority-${suggestion.priority.toLowerCase()}`">
+          :class="`priority-${getPriorityClass(suggestion.priority)}`">
           <div class="suggestion-icon">{{ suggestion.icon }}</div>
           <div class="suggestion-content">
             <div class="suggestion-header">
               <span class="suggestion-title">{{ suggestion.title }}</span>
-              <span class="suggestion-priority" :class="`priority-${suggestion.priority.toLowerCase()}`">
+              <span class="suggestion-priority" :class="`priority-${getPriorityClass(suggestion.priority)}`">
                 {{ suggestion.priority }}优先级
               </span>
             </div>
@@ -66,9 +66,18 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { getStudyQualityAssessment } from '@/api/quality';
 import type { StudyQualityAssessment } from '@/api/quality';
 import InteractiveTrendChart from './InteractiveTrendChart.vue';
+
+const props = withDefaults(defineProps<{
+  mockMode?: boolean;
+}>(), {
+  mockMode: undefined
+});
+
+const router = useRouter();
 
 // 状态
 const trendPeriod = ref(7);
@@ -226,14 +235,35 @@ const formatMetricValue = (key: string, value: number | undefined): string => {
 };
 
 
+const getPriorityClass = (priority: string): string => {
+  const normalized = String(priority || '').trim().toLowerCase();
+  if (normalized === '高' || normalized === 'high') return 'high';
+  if (normalized === '中' || normalized === 'medium') return 'medium';
+  if (normalized === '低' || normalized === 'low') return 'low';
+  return normalized || 'medium';
+};
+
+const handlePeriodChange = (days: number): void => {
+  trendPeriod.value = days;
+};
+
+const ALLOWED_QUALITY_ROUTES: Record<string, string> = {
+  '/wordReview': '/wordReview',
+  '/review': '/wordReview',
+  '/reading': '/chapters',
+  '/adventure-story': '/adventure-story',
+  '/ai-chat': '/aiChatExer',
+  '/aiChatExer': '/aiChatExer'
+};
+
 const handleSuggestionAction = (suggestion: any): void => {
-  console.log('执行建议操作:', suggestion);
-  // 这里可以添加导航到对应练习页面的逻辑
+  const target = ALLOWED_QUALITY_ROUTES[suggestion.actionUrl] || '/chapters';
+  router.push(target);
 };
 
 const loadQualityAssessment = async (): Promise<void> => {
   try {
-    const response = await getStudyQualityAssessment(undefined, trendPeriod.value);
+    const response = await getStudyQualityAssessment(undefined, trendPeriod.value, props.mockMode);
 
     if (response.data?.code === 200 && response.data.data) {
       qualityData.value = response.data.data;
@@ -277,8 +307,8 @@ const loadQualityAssessment = async (): Promise<void> => {
   }
 };
 
-// 监听趋势周期变化
-watch(trendPeriod, () => {
+// 监听趋势周期和 Mock 开关变化
+watch([trendPeriod, () => props.mockMode], () => {
   loadQualityAssessment();
 });
 

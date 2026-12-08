@@ -76,3 +76,65 @@ export function setAdminUserStatus(userId: string, status: 'active' | 'disabled'
     { status, reason }
   )
 }
+
+export type AiProviderId = 'deepseek' | 'aliyun' | 'google' | 'custom'
+
+export interface AdminAiProviderSummary {
+  id: AiProviderId
+  label: string
+  baseUrl: string
+  defaultModel: string
+  configured: boolean
+  keySource: 'admin' | 'env' | 'none'
+  maskedKey: string
+  models: string[]
+}
+
+export interface AdminAiModelSelection {
+  modelId: string
+  provider: AiProviderId
+  modelName: string
+}
+
+export interface AdminAiConfigResponse {
+  configuredDefaultModelId: string
+  configuredAvgTextModelId: string
+  effectiveDefault: AdminAiModelSelection | null
+  effectiveAvg: AdminAiModelSelection | null
+  envDefaultModel: string
+  proxyUrl: string
+  providers: Record<AiProviderId, AdminAiProviderSummary>
+  catalog: Array<{
+    id: AiProviderId
+    label: string
+    defaultBaseUrl: string
+    defaultModel: string
+    models: string[]
+  }>
+  updatedByUsername: string
+  updatedAt: string | null
+}
+
+export interface UpdateAdminAiProviderInput {
+  label?: string
+  baseUrl?: string
+  defaultModel?: string
+  apiKey?: string
+  clearApiKey?: boolean
+}
+
+export interface UpdateAdminAiConfigPayload {
+  defaultModelId?: string
+  avgTextModelId?: string
+  providers?: Partial<Record<AiProviderId, UpdateAdminAiProviderInput>>
+  reason?: string
+}
+
+// 预留给管理后台的统一 AI 模型与接口配置接口（普通用户端不暴露选模型入口）
+export function getAdminAiConfig() {
+  return request.get<ApiEnvelope<AdminAiConfigResponse>>('/admin/ai-config')
+}
+
+export function updateAdminAiConfig(payload: UpdateAdminAiConfigPayload) {
+  return request.put<ApiEnvelope<AdminAiConfigResponse>>('/admin/ai-config', payload)
+}

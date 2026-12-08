@@ -1,18 +1,12 @@
-const OpenAI = require("openai");
-const { apiKey, baseUrl } = require('../config/serve');
+const { generateAiText, streamAiText } = require('../services/aiGateway');
 const storyAiPrompts = require('../ai/storyAiPrompts.json');
 
-const openai = new OpenAI({
-    baseURL: baseUrl,
-    apiKey
-});
-
 /**
- * 剧情模式AI服务
+ * 剧情模式AI服务 (统一走 aiGateway)
  */
 class StoryAiService {
     /**
-     * 对话任务 - AI角色扮演
+     * 对话任务 - AI角色扮演 (返回流对象，含 .textStream)
      */
     static async dialogue(task, userMessage, conversationHistory) {
         try {
@@ -20,18 +14,14 @@ class StoryAiService {
             const systemPrompt = this.buildSystemPrompt(prompt, task);
 
             const messages = [
-                { role: "system", content: systemPrompt },
                 ...this.formatConversationHistory(conversationHistory),
                 { role: "user", content: userMessage }
             ];
 
-            const completion = await openai.chat.completions.create({
-                messages,
-                model: "qwen-turbo",
-                stream: true
+            return await streamAiText({
+                system: systemPrompt,
+                messages
             });
-
-            return completion;
         } catch (error) {
             console.error('对话任务AI错误:', error);
             throw error;
@@ -45,21 +35,14 @@ class StoryAiService {
         try {
             const prompt = storyAiPrompts.spelling;
             const systemPrompt = this.buildSystemPrompt(prompt, task);
+            const wordsText = (task.requiredWords || []).join(", ");
 
-            const completion = await openai.chat.completions.create({
-                messages: [
-                    { 
-                        role: "system", 
-                        content: systemPrompt + "\n\n请为以下单词生成拼写练习:\n" + 
-                            (task.requiredWords || []).join(", ")
-                    }
-                ],
-                model: "qwen-turbo",
-                stream: false
+            const completion = await generateAiText({
+                system: systemPrompt,
+                prompt: "请为以下单词生成拼写练习:\n" + wordsText
             });
 
-            const content = completion.choices[0].message.content;
-            return this.parseSpellingResponse(content);
+            return this.parseSpellingResponse(completion.text, task);
         } catch (error) {
             console.error('拼写任务AI错误:', error);
             throw error;
@@ -73,21 +56,14 @@ class StoryAiService {
         try {
             const prompt = storyAiPrompts.listening;
             const systemPrompt = this.buildSystemPrompt(prompt, task);
+            const wordsText = (task.requiredWords || []).join(", ");
 
-            const completion = await openai.chat.completions.create({
-                messages: [
-                    { 
-                        role: "system", 
-                        content: systemPrompt + "\n\n请生成听力材料,包含以下关键词:\n" + 
-                            (task.requiredWords || []).join(", ")
-                    }
-                ],
-                model: "qwen-turbo",
-                stream: false
+            const completion = await generateAiText({
+                system: systemPrompt,
+                prompt: "请生成听力材料,包含以下关键词:\n" + wordsText
             });
 
-            const content = completion.choices[0].message.content;
-            return this.parseListeningResponse(content);
+            return this.parseListeningResponse(completion.text);
         } catch (error) {
             console.error('听力任务AI错误:', error);
             throw error;
@@ -101,21 +77,14 @@ class StoryAiService {
         try {
             const prompt = storyAiPrompts.reading;
             const systemPrompt = this.buildSystemPrompt(prompt, task);
+            const wordsText = (task.requiredWords || []).join(", ");
 
-            const completion = await openai.chat.completions.create({
-                messages: [
-                    { 
-                        role: "system", 
-                        content: systemPrompt + "\n\n请生成阅读材料,包含以下关键词:\n" + 
-                            (task.requiredWords || []).join(", ")
-                    }
-                ],
-                model: "qwen-turbo",
-                stream: false
+            const completion = await generateAiText({
+                system: systemPrompt,
+                prompt: "请生成阅读材料,包含以下关键词:\n" + wordsText
             });
 
-            const content = completion.choices[0].message.content;
-            return this.parseReadingResponse(content);
+            return this.parseReadingResponse(completion.text);
         } catch (error) {
             console.error('阅读任务AI错误:', error);
             throw error;
@@ -130,22 +99,15 @@ class StoryAiService {
             const prompt = storyAiPrompts.feedback;
             const feedbackLevel = this.getFeedbackLevel(score);
 
-            const completion = await openai.chat.completions.create({
-                messages: [
-                    { 
-                        role: "system", 
-                        content: `${prompt.system}\n\n任务类型: ${taskType}\n得分: ${score}\n用户表现: ${JSON.stringify(userPerformance)}`
-                    }
-                ],
-                model: "qwen-turbo",
-                stream: false
+            const completion = await generateAiText({
+                system: prompt.system,
+                prompt: `任务类型: ${taskType}\n得分: ${score}\n用户表现: ${JSON.stringify(userPerformance)}`
             });
 
-            const content = completion.choices[0].message.content;
             return {
                 message: this.selectRandomMessage(feedbackLevel.messages),
                 suggestions: this.selectRandomMessage(feedbackLevel.suggestions),
-                customFeedback: content
+                customFeedback: completion.text
             };
         } catch (error) {
             console.error('生成反馈错误:', error);
@@ -186,7 +148,7 @@ class StoryAiService {
     /**
      * 解析拼写任务响应
      */
-    static parseSpellingResponse(content) {
+    static parseSpellingResponse(content, task = {}) {
         try {
             // 清理可能的markdown格式
             if (content.includes('```json')) {
@@ -200,7 +162,7 @@ class StoryAiService {
             console.error('解析拼写响应失败:', error);
             // 返回默认格式
             return {
-                words: (task.requiredWords || []).map(word => ({
+                words: ((task && task.requiredWords) || []).map(word => ({
                     word,
                     phonetic: '',
                     meaning: '',

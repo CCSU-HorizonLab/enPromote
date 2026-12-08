@@ -22,7 +22,7 @@ const apiKey = process.env.AI_API_KEY || '';
 
 // 阿里云百炼 API 配置，和通用 AI 配置分开，避免把 DeepSeek/OpenAI 地址误拼成 DashScope 地址。
 const aliyunBaseUrl = process.env.ALIYUN_BASE_URL || process.env.DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/compatible-mode/v1';
-const aliyunApiKey = process.env.ALIYUN_API_KEY || process.env.DASHSCOPE_API_KEY || process.env.AI_API_KEY || '';
+const aliyunApiKey = process.env.ALIYUN_API_KEY || process.env.DASHSCOPE_API_KEY || '';
 
 if (!apiKey && process.env.NODE_ENV === 'production') {
   console.warn('警告: 生产环境未配置 AI_API_KEY，AI 功能可能不可用');

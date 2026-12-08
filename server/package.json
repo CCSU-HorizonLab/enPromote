@@ -15,6 +15,7 @@
   "description": "",
   "dependencies": {
     "@ai-sdk/google": "^4.0.105",
+    "@ai-sdk/openai-compatible": "^3.0.97",
     "ai": "^7.0.137",
     "axios": "^1.10.0",
     "bcrypt": "^5.1.1",

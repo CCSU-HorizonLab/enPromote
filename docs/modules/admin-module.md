@@ -44,6 +44,8 @@
 | GET | `/api/admin/audit-logs` | `admin` / `manager` | 分页检索审计日志（支持 `action`、`operator`、`targetId`、`from`、`to`） |
 | GET | `/api/admin/users/:userId` | `admin` / `manager` | 获取指定用户的完整学习统计与 `chapters` 详情 |
 | PATCH | `/api/admin/users/:userId/status` | `admin` | 启用/禁用普通用户（`active` / `disabled`），接收 `reason` 并写入审计库 |
+| GET | `/api/admin/ai-config` | `admin` / `manager` | 获取统一 AI 网关当前激活模型与各提供商脱敏配置状态 |
+| PUT | `/api/admin/ai-config` | `admin` | 更新全站默认文本模型、AVG 模型及各提供商配置覆盖并写入审计库（密钥脱敏不落审计正文） |
 
 状态修改接口约束：
 - 不允许管理员禁用/修改自身账号状态（返回 `403`）。
@@ -76,8 +78,8 @@
 {
   operatorId: ObjectId,      // ref: 'User'
   operatorUsername: String,  // 操作人用户名快照，防止改名/删号后无法追溯
-  action: String,            // 如 'ADMIN_UPDATE_USER_STATUS' | 'CLEAN_OLD_LOGS'
-  targetType: String,        // 如 'user' | 'log'
+  action: String,            // 如 'ADMIN_UPDATE_USER_STATUS' | 'ADMIN_UPDATE_AI_CONFIG' | 'CLEAN_OLD_LOGS'
+  targetType: String,        // 如 'user' | 'ai_config' | 'log'
   targetId: String,
   reason: String,            // 操作原因（最长 200 字）
   details: Mixed,            // 动作详情，如 { status, previousStatus } 或 { daysToKeep, totalRemoved }

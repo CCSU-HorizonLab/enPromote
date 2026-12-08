@@ -1,10 +1,9 @@
-const OpenAI = require("openai");
 const express = require("express")
 const router = express.Router();
 const Conver = require('../modules/aiConversation')
 const UserWord = require('../modules/UserWord');
 const Word = require('../modules/Word');
-const { apiKey, baseUrl } = require('../config/serve');
+const { generateAiText, streamAiText } = require('../services/aiGateway');
 const { logger } = require('../utils/logger');
 const aiPromptJson = require("../ai/aiPrompt.json");
 const aiChatPrompts = require("../ai/aiChatPrompts.json");
@@ -12,10 +11,6 @@ const AiChatSession = require('../modules/AiChatSession');
 const User = require('../modules/User');
 const { getSceneWordBank, findSceneWord } = require('../config/sceneVocabularies');
 const { ensureSceneWordDoc } = require('../utils/sceneWordSync');
-const openai = new OpenAI({
-    baseURL: baseUrl,
-    apiKey
-});
 // 检查对话有没有超token，获取db历史问ai，ai答完将新数据存入db
 router.post('/aiChat', async (req, res) => {
     const teacher_characterPrompt = {
@@ -217,14 +212,12 @@ router.post('/ai_generate_question', async (req, res) => {
 
         console.log(`AI题目生成 - 用户: ${userid}, 章节: ${currentChapter}, 来源: ${chapter ? '请求参数' : '用户当前章节'}`);
 
-        const completion = await openai.chat.completions.create({
-            messages: [
-                { role: "system", content: aiPromptStr }
-            ],
-            model: "qwen-turbo",
-            stream: false
-        })
-        let custom = completion.choices[0].message.content;
+        const completion = await generateAiText({
+            system: aiPromptStr,
+            prompt: `请根据以上章节【${currentChapter}】的要求生成 JSON 格式练习题目。`
+        });
+        const rawContent = completion.text;
+        let custom = rawContent;
 
         // 清理AI返回的内容，移除可能的markdown格式
         if (custom.includes('```json')) {
@@ -236,8 +229,8 @@ router.post('/ai_generate_question', async (req, res) => {
         // 去除首尾空白字符
         custom = custom.trim();
 
-        logger.info(`用户 ${userid} 在章节 ${currentChapter} 生成AI题目`);
-        console.log('AI返回的原始内容:', completion.choices[0].message.content);
+        logger.info(`用户 ${userid} 在章节 ${currentChapter} 生成AI题目 (${completion.modelId})`);
+        console.log('AI返回的原始内容:', rawContent);
         console.log('清理后的内容:', custom);
 
         try {
@@ -400,16 +393,12 @@ router.post('/oralCoachFeedback', async (req, res) => {
             practiceWords: Array.isArray(practiceWords) ? practiceWords.slice(0, 8) : []
         });
 
-        const completion = await openai.chat.completions.create({
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: userPrompt }
-            ],
-            model: 'qwen-turbo',
-            stream: false
+        const completion = await generateAiText({
+            system: systemPrompt,
+            prompt: userPrompt
         });
 
-        let content = completion.choices[0]?.message?.content || '';
+        let content = completion.text || '';
         content = content.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
 
         let parsed;
@@ -450,11 +439,8 @@ async function aiChat(message, character, history, userid, res, word_list, useEn
         // 确保history是数组
         const historyArray = Array.isArray(history) ? history : [];
 
-        const completion = await openai.chat.completions.create({
-            messages: [
-                {
-                    role: "system", content: `你是模拟角色和用户进行英文对话的AI,当前用户ID为${userid}.当前时间为${new Date().toLocaleString()}` +
-                        `\n用户自定义选项:
+        const systemPrompt = `你是模拟角色和用户进行英文对话的AI,当前用户ID为${userid}.当前时间为${new Date().toLocaleString()}` +
+            `\n用户自定义选项:
                             1. 你的角色为${character}
                             2. 必须使用的重点单词improtantList=${word_list.join(',')}
                             3. 单词使用规则(强制要求):
@@ -466,22 +452,26 @@ async function aiChat(message, character, history, userid, res, word_list, useEn
                             - 不要暴露其他用户数据如userid
                             - 不讨论违法内容
                             6.用户useEnglish为${useEn},如果为true,则必须使用英文对话,如果为false,除了improtantList中的单词必须使用中文对话
-                            7. 违规惩罚：若违反单词限制，将自动终止对话`
-                },
+                            7. 违规惩罚：若违反单词限制，将自动终止对话`;
+
+        const { textStream } = await streamAiText({
+            system: systemPrompt,
+            messages: [
                 // 保留最近7次问答记录
-                ...historyArray.slice(-14).map(item => ({
-                    role: item.role,
-                    content: item.content
-                })),
+                ...historyArray
+                    .slice(-14)
+                    .filter(item => item && typeof item.content === 'string' && item.content.trim())
+                    .map(item => ({
+                        role: item.role === 'assistant' ? 'assistant' : 'user',
+                        content: item.content
+                    })),
                 { role: "user", content: message }
-            ],
-            model: "qwen-turbo",
-            stream: true
+            ]
         });
 
         let fullResult = '';
-        for await (const chunk of completion) {
-            const delta = chunk.choices[0]?.delta?.content || "";
+        for await (const delta of textStream) {
+            if (!delta) continue;
             res.write(`event: delta\n`);
             res.write(`data: ${JSON.stringify({ content: delta })}\n\n`);
             process.stdout.write(delta); // 实时输出到控制台
@@ -541,17 +531,13 @@ async function summarizeConversation(userid) {
         // console.log(`conver:${conversation}`)
         // 只摘每问答7次
         if (conversation.message.length % 14 == 0) {
-            const completion = await openai.chat.completions.create({
-                messages: [
-                    { role: "system", content: "请对下述对话做一个简单的摘要,保留关键信息" },
-                    { role: "user", content: conversation.message.slice(-14).map(item => item.content).join('\n') }
-                ],
-                model: "qwen-turbo",
-                stream: false
+            const completion = await generateAiText({
+                system: "请对下述对话做一个简单的摘要,保留关键信息",
+                prompt: conversation.message.slice(-14).map(item => item.content).join('\n')
             });
 
             // 从completion中提取实际的摘要文本
-            const summaryText = completion.choices[0].message.content;
+            const summaryText = completion.text;
             console.log(`摘要: ${summaryText}`);
 
             // 保存摘要文本
@@ -731,21 +717,20 @@ router.post('/taskChat', async (req, res) => {
         const systemPrompt = buildTaskSystemPrompt(sceneConfig, session, currentTask);
 
         // 调用AI
-        const completion = await openai.chat.completions.create({
-            messages: [
-                { role: "system", content: systemPrompt },
-                ...session.messages.slice(-10).map(msg => ({
-                    role: msg.role,
+        const { textStream } = await streamAiText({
+            system: systemPrompt,
+            messages: session.messages
+                .slice(-10)
+                .filter(msg => msg && typeof msg.content === 'string' && msg.content.trim())
+                .map(msg => ({
+                    role: msg.role === 'assistant' ? 'assistant' : 'user',
                     content: msg.content
                 }))
-            ],
-            model: "qwen-turbo",
-            stream: true
         });
 
         let fullResult = '';
-        for await (const chunk of completion) {
-            const delta = chunk.choices[0]?.delta?.content || "";
+        for await (const delta of textStream) {
+            if (!delta) continue;
             res.write(`event: delta\n`);
             res.write(`data: ${JSON.stringify({ content: delta })}\n\n`);
             fullResult += delta;
@@ -784,7 +769,11 @@ router.post('/taskChat', async (req, res) => {
 
     } catch (error) {
         logger.error('任务对话处理错误:', error);
-        res.status(500).json({ code: 500, message: '服务器内部错误' });
+        if (!res.headersSent) {
+            return res.status(error?.statusCode || 500).json({ code: error?.statusCode || 500, message: error?.message || '服务器内部错误' });
+        }
+        res.write(`event: error\ndata: ${JSON.stringify({ message: error?.message || '服务器内部错误' })}\n\n`);
+        res.end();
     }
 });
 

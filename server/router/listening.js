@@ -1,17 +1,7 @@
 
 const express = require('express');
 const router = express.Router();
-const OpenAI = require('openai');
-const aliyunConfig = require('../config/aliyun');
-
-// 初始化阿里云百炼客户端
-const aliyunClient = new OpenAI({
-  baseURL: aliyunConfig.endpoint,
-  apiKey: aliyunConfig.apiKey,
-  defaultHeaders: {
-    'X-DashScope-SSE': 'disable'  // 禁用SSE流式响应
-  }
-});
+const { generateAiText } = require('../services/aiGateway');
 
 /**
  * 生成听力材料和问题
@@ -71,27 +61,18 @@ router.post('/generate', async (req, res) => {
   ]
 }`;
 
-    // 调用阿里云百炼API
-    const completion = await aliyunClient.chat.completions.create({
-      model: aliyunConfig.defaultModel,
-      messages: [
-        {
-          role: 'system',
-          content: '你是一名专业的英语教育专家，擅长为ESL学习者创建听力练习材料。'
-        },
-        {
-          role: 'user',
-          content: prompt
-        }
-      ],
+    // 统一通过 aiGateway 调用当前激活的 AI 模型
+    const completion = await generateAiText({
+      system: '你是一名专业的英语教育专家，擅长为ESL学习者创建听力练习材料。',
+      prompt,
       temperature: 0.7,
-      max_tokens: 2000
+      maxOutputTokens: 2000
     });
 
     // 解析AI返回的JSON
     let listeningContent;
     try {
-      const aiResponse = completion.choices[0].message.content;
+      const aiResponse = completion.text;
       // 尝试从响应中提取JSON
       const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
       if (jsonMatch) {

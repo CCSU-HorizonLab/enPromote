@@ -410,7 +410,16 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import * as api from '@/api/report';
+
+const props = withDefaults(defineProps<{
+  mockMode?: boolean;
+}>(), {
+  mockMode: undefined
+});
+
+const router = useRouter();
 
 // 数据类型定义
 interface DailyStudyReport {
@@ -783,7 +792,7 @@ const changeDate = (days: number): void => {
 
 const loadDailyReport = async (): Promise<void> => {
   try {
-    const response = await api.getDailyStudyReport(formatDateForApi(selectedDate.value));
+    const response = await api.getDailyStudyReport(formatDateForApi(selectedDate.value), props.mockMode);
     if (response.data?.code === 200 && response.data.data) {
       reportData.value = response.data.data;
     } else {
@@ -833,7 +842,7 @@ const loadTrendData = async (): Promise<void> => {
     const endDateStr = formatDateForApi(endDate);
     console.log('[趋势图表] 加载学习进度趋势:', startDateStr, '至', endDateStr);
     
-    const response = await api.getStudyProgressTrend(startDateStr, endDateStr);
+    const response = await api.getStudyProgressTrend(startDateStr, endDateStr, props.mockMode);
     console.log('[趋势图表] 学习进度趋势响应:', response.data);
     
     if (response.data?.code === 200 && response.data.data) {
@@ -867,7 +876,7 @@ const loadEfficiencyTrendData = async (): Promise<void> => {
     const endDateStr = formatDateForApi(endDate);
     console.log('[趋势图表] 加载学习效率趋势:', startDateStr, '至', endDateStr);
     
-    const response = await api.getEfficiencyTrend(startDateStr, endDateStr);
+    const response = await api.getEfficiencyTrend(startDateStr, endDateStr, props.mockMode);
     console.log('[趋势图表] 学习效率趋势响应:', response.data);
     
     if (response.data?.code === 200 && response.data.data) {
@@ -889,7 +898,7 @@ const loadEfficiencyTrendData = async (): Promise<void> => {
 
 const loadHistoricalComparison = async (): Promise<void> => {
   try {
-    const response = await api.getHistoricalComparison();
+    const response = await api.getHistoricalComparison(props.mockMode);
 
     if (response.data?.code === 200 && response.data.data) {
       historicalComparison.value = response.data.data;
@@ -931,7 +940,7 @@ const getComparisonArrow = (current: number, historical: number): string => {
 
 const loadAchievements = async (): Promise<void> => {
   try {
-    const response = await api.getAchievements();
+    const response = await api.getAchievements(props.mockMode);
 
     if (response.data?.code === 200 && response.data.data) {
       achievements.value = response.data.data;
@@ -945,7 +954,7 @@ const loadAchievements = async (): Promise<void> => {
 
 const loadSuggestions = async (): Promise<void> => {
   try {
-    const response = await api.getStudySuggestions();
+    const response = await api.getStudySuggestions(props.mockMode);
 
     if (response.data?.code === 200 && response.data.data) {
       suggestions.value = response.data.data.suggestions || [];
@@ -957,9 +966,20 @@ const loadSuggestions = async (): Promise<void> => {
   }
 };
 
+const ALLOWED_SUGGESTION_ROUTES: Record<string, string> = {
+  '/wordReview': '/wordReview',
+  '/review': '/wordReview',
+  '/spelling': '/adventure',
+  '/adventure': '/adventure',
+  '/adventure-story': '/adventure-story',
+  '/chapters': '/chapters',
+  '/aiChatExer': '/aiChatExer',
+  '/ai-chat': '/aiChatExer'
+};
+
 const handleSuggestionAction = (suggestion: Suggestion): void => {
-  console.log('执行建议操作:', suggestion);
-  // 这里可以添加导航到对应练习页面的逻辑
+  const target = ALLOWED_SUGGESTION_ROUTES[suggestion.actionUrl] || '/chapters';
+  router.push(target);
 };
 
 const viewAllAchievements = (): void => {
@@ -971,6 +991,19 @@ const showAchievementDetail = (achievement: Achievement): void => {
   console.log('显示成就详情:', achievement);
   // 这里可以添加显示成就详情模态框的逻辑
 };
+
+const reloadAllReportData = (): void => {
+  loadDailyReport();
+  loadTrendData();
+  loadHistoricalComparison();
+  loadAchievements();
+  loadSuggestions();
+};
+
+// 监听 Mock 开关变化
+watch(() => props.mockMode, () => {
+  reloadAllReportData();
+});
 
 // 监听日期变化
 watch(selectedDate, () => {
@@ -984,11 +1017,7 @@ watch(trendPeriod, () => {
 
 // 组件挂载时加载数据
 onMounted(() => {
-  loadDailyReport();
-  loadTrendData();
-  loadHistoricalComparison();
-  loadAchievements();
-  loadSuggestions();
+  reloadAllReportData();
 });
 </script>
 

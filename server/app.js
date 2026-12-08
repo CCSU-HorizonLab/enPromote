@@ -64,16 +64,26 @@ app.use(morgan('combined', { stream: accessLogStream }));
 app.use(morgan('dev'));
 
 // 会话配置 - 使用 MongoDB 作为 session 存储
+const sessionMongoUrl = process.env.MONGO_URL || 'mongodb://localhost:27017/session';
+const sessionStore = MongoStore.create({
+    mongoUrl: sessionMongoUrl,
+    collectionName: 'sessions',
+    ttl: 86400 // 24小时过期
+});
+if (sessionStore.clientP && typeof sessionStore.clientP.catch === 'function') {
+    sessionStore.clientP.catch((error) => {
+        const safeSessionUrl = db.maskMongoUri ? db.maskMongoUri(sessionMongoUrl) : sessionMongoUrl;
+        logger.error(`MongoDB session store 连接失败 (${safeSessionUrl}): ${error.message}`, error);
+        console.error(`MongoDB session store 连接失败 (${safeSessionUrl}):`, error.message);
+    });
+}
+
 app.use(session({
     name: 'sid',
     secret: process.env.SESSION_SECRET || 'your-super-secret-key',
     resave: false,
     saveUninitialized: false,
-    store: MongoStore.create({
-        mongoUrl: process.env.MONGO_URL || 'mongodb://localhost:27017/session',
-        collectionName: 'sessions',
-        ttl: 86400 // 24小时过期
-    }),
+    store: sessionStore,
     cookie: {
         maxAge: 86400000, // 24小时
         // 纯 HTTP 部署（无 HTTPS 证书）需保持 false；启用 HTTPS 后可设 COOKIE_SECURE=true
@@ -82,7 +92,7 @@ app.use(session({
         sameSite: 'lax' // 使用lax以支持同站请求
     }
 }));
-logger.info('MongoDB session store 初始化成功');
+logger.info(`MongoDB session store 初始化完成 (${db.maskMongoUri ? db.maskMongoUri(sessionMongoUrl) : sessionMongoUrl})`);
 
 // 请求体解析 (调高体积上限至 50mb，支持用户口语录音 Base64 直传)
 app.use(express.json({ limit: '50mb' }));
@@ -228,9 +238,7 @@ process.on('uncaughtException', (err) => {
     process.exit(1);
 });
 
-process.on('unhandledRejection', (reason, promise) => {
-    logger.error('未处理的Promise拒绝', {
-        reason: reason,
-        promise: promise
-    });
+process.on('unhandledRejection', (reason) => {
+    const detail = reason instanceof Error ? reason : new Error(String(reason));
+    logger.error(`未处理的Promise拒绝: ${detail.message}`, detail);
 });

@@ -107,7 +107,7 @@ router.post('/:storyId/chapter/:chapterId/task/:taskId/dialogue', async (req, re
     res.setHeader("Connection", "keep-alive");
 
     // 调用AI服务
-    const completion = await StoryAiService.dialogue(
+    const streamResult = await StoryAiService.dialogue(
       { 
         aiRole: chapter.aiRole,
         scene: chapter.scene,
@@ -117,12 +117,15 @@ router.post('/:storyId/chapter/:chapterId/task/:taskId/dialogue', async (req, re
       conversationHistory || []
     );
 
+    const textStream = streamResult?.textStream || streamResult;
+
     // 流式返回AI响应
-    for await (const chunk of completion) {
-      const delta = chunk.choices[0]?.delta?.content || "";
+    for await (const delta of textStream) {
+      const content = typeof delta === 'string' ? delta : (delta?.choices?.[0]?.delta?.content || '');
+      if (!content) continue;
       res.write(`event: delta
 `);
-      res.write(`data: ${JSON.stringify({ content: delta })}
+      res.write(`data: ${JSON.stringify({ content })}
 
 `);
     }

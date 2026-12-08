@@ -478,8 +478,7 @@ const generateQuestions = async () => {
       },
       body: JSON.stringify({
         chapter: props.positionType || 'A',
-        level: 4,
-        aiProvider: 'aliyun'
+        level: 4
       })
     })
 

@@ -6,6 +6,7 @@ const StudyRecord = require('../modules/StudyRecord');
 const User = require('../modules/User');
 const UserWord = require('../modules/UserWord');
 const StudyRecordService = require('../modules/StudyRecordService');
+const mockReportService = require('../services/mockReportService');
 
 const EMPTY_MODULE_STUDY_TIME = {
   vocabulary: 0,
@@ -234,6 +235,20 @@ router.post('/record', async (req, res) => {
 });
 
 /**
+ * 获取学习报告 Mock 配置状态
+ * GET /report/config
+ */
+router.get('/config', (req, res) => {
+  res.json({
+    code: 200,
+    message: 'success',
+    data: {
+      useMockReport: mockReportService.isEnvMockEnabled()
+    }
+  });
+});
+
+/**
  * 获取每日学习报告
  * GET /report/daily
  * 参数:
@@ -250,6 +265,15 @@ router.get('/daily', async (req, res) => {
     }
 
     const { date } = req.query;
+    if (mockReportService.resolveUseMockReport(req)) {
+      return res.json({
+        code: 200,
+        message: 'success',
+        isMock: true,
+        data: mockReportService.getMockDailyReport(date)
+      });
+    }
+
     const queryDate = parseLocalDate(date);
     const { startDate, endDate } = getDayRange(queryDate);
 
@@ -320,6 +344,15 @@ router.get('/trend', async (req, res) => {
       });
     }
 
+    if (mockReportService.resolveUseMockReport(req)) {
+      return res.json({
+        code: 200,
+        message: 'success',
+        isMock: true,
+        data: mockReportService.getMockProgressTrend(startDate, endDate)
+      });
+    }
+
     const start = new Date(startDate);
     const end = new Date(endDate);
     start.setHours(0, 0, 0, 0);
@@ -383,6 +416,15 @@ router.get('/efficiency-trend', async (req, res) => {
       });
     }
 
+    if (mockReportService.resolveUseMockReport(req)) {
+      return res.json({
+        code: 200,
+        message: 'success',
+        isMock: true,
+        data: mockReportService.getMockEfficiencyTrend(startDate, endDate)
+      });
+    }
+
     const start = new Date(startDate);
     const end = new Date(endDate);
     start.setHours(0, 0, 0, 0);
@@ -433,6 +475,15 @@ router.get('/historical-comparison', async (req, res) => {
       return res.status(401).json({
         code: 401,
         message: '请先登录'
+      });
+    }
+
+    if (mockReportService.resolveUseMockReport(req)) {
+      return res.json({
+        code: 200,
+        message: 'success',
+        isMock: true,
+        data: mockReportService.getMockHistoricalComparison()
       });
     }
 
@@ -511,6 +562,15 @@ router.get('/achievements', async (req, res) => {
       return res.status(401).json({
         code: 401,
         message: '请先登录'
+      });
+    }
+
+    if (mockReportService.resolveUseMockReport(req)) {
+      return res.json({
+        code: 200,
+        message: 'success',
+        isMock: true,
+        data: mockReportService.getMockAchievements()
       });
     }
 
@@ -625,6 +685,15 @@ router.get('/suggestions', async (req, res) => {
       });
     }
 
+    if (mockReportService.resolveUseMockReport(req)) {
+      return res.json({
+        code: 200,
+        message: 'success',
+        isMock: true,
+        data: mockReportService.getMockSuggestions()
+      });
+    }
+
     const user = await User.findById(userid);
     if (!user) {
       return res.status(404).json({
@@ -728,6 +797,15 @@ router.get('/quality', async (req, res) => {
     }
 
     const { date, days = 7 } = req.query;
+    if (mockReportService.resolveUseMockReport(req)) {
+      return res.json({
+        code: 200,
+        message: 'success',
+        isMock: true,
+        data: mockReportService.getMockQualityAssessment(date, days)
+      });
+    }
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const queryDate = date ? new Date(date) : today;
