@@ -10,6 +10,10 @@ export interface OralEvaluationRequest {
   text: string;
   category?: 'word' | 'sentence' | 'paragraph' | 'free';
   level?: 'primary' | 'junior' | 'senior' | 'college';
+  chapter?: string;
+  practiceMode?: 'word' | 'sentence' | 'paragraph' | 'free' | 'coach_retry';
+  source?: 'oral_page' | 'review_ai_chat' | 'avg_speak' | 'batch';
+  parentRecordId?: string;
 }
 
 /**
@@ -41,6 +45,7 @@ export interface EvaluationAdvice {
  * 评测结果
  */
 export interface OralEvaluationResult {
+  recordId?: string;
   overallScore: number;
   dimensions: EvaluationDimensions;
   details: {
@@ -100,6 +105,18 @@ export const evaluatePronunciation = async (
   if (params.level) {
     formData.append('level', params.level);
   }
+  if (params.chapter) {
+    formData.append('chapter', params.chapter);
+  }
+  if (params.practiceMode) {
+    formData.append('practiceMode', params.practiceMode);
+  }
+  if (params.source) {
+    formData.append('source', params.source);
+  }
+  if (params.parentRecordId) {
+    formData.append('parentRecordId', params.parentRecordId);
+  }
 
   const response = await request.post<ApiResponse<OralEvaluationResult>>('/oral/evaluate', formData);
   return response.data;
@@ -114,6 +131,10 @@ export const batchEvaluatePronunciation = async (
     texts: string[];
     category?: EvaluationCategory;
     level?: EvaluationLevel;
+    chapter?: string;
+    practiceMode?: EvaluationCategory | 'coach_retry';
+    source?: 'oral_page' | 'review_ai_chat' | 'avg_speak' | 'batch';
+    parentRecordId?: string;
   }
 ): Promise<ApiResponse<OralEvaluationResult[]>> => {
   const pcmAudio = params.audio.type === 'audio/l16'
@@ -129,8 +150,84 @@ export const batchEvaluatePronunciation = async (
   if (params.level) {
     formData.append('level', params.level);
   }
+  if (params.chapter) {
+    formData.append('chapter', params.chapter);
+  }
+  if (params.practiceMode) {
+    formData.append('practiceMode', params.practiceMode);
+  }
+  if (params.source) {
+    formData.append('source', params.source);
+  }
+  if (params.parentRecordId) {
+    formData.append('parentRecordId', params.parentRecordId);
+  }
 
   const response = await request.post<ApiResponse<OralEvaluationResult[]>>('/oral/batch-evaluate', formData);
+  return response.data;
+};
+
+export interface OralPracticeHistoryItem {
+  _id: string;
+  chapter?: string;
+  practiceMode: string;
+  evalLevel: string;
+  source: string;
+  targetText: string;
+  overallScore: number;
+  dimensions: EvaluationDimensions;
+  weakWords: Array<{ text: string; score: number }>;
+  advice?: EvaluationAdvice | null;
+  coachFeedback?: {
+    generated: boolean;
+    useEnglish: boolean;
+    feedback: string;
+    nextAction: 'retry' | 'next' | '';
+    retryText: string;
+    nextPrompt: string;
+    nextTargetText: string;
+    aiModelId?: string;
+    generatedAt?: string | null;
+  };
+  createdAt: string;
+}
+
+export interface OralHistoryResponse {
+  success: boolean;
+  data: {
+    records: OralPracticeHistoryItem[];
+    stats: {
+      totalCount: number;
+      avgScore: number;
+      recentWeakWords: Array<{ text: string; count: number; latestScore: number }>;
+    };
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    };
+  };
+}
+
+/**
+ * 获取用户口语评测与 AI 教练历史记录
+ */
+export const getOralHistory = async (params?: {
+  page?: number;
+  limit?: number;
+  practiceMode?: string;
+  source?: string;
+}): Promise<OralHistoryResponse> => {
+  const response = await request.get<OralHistoryResponse>('/oral/history', { params });
+  return response.data;
+};
+
+/**
+ * 获取单条口语评测详情（含逐词/音素打分与教练反馈）
+ */
+export const getOralHistoryDetail = async (id: string) => {
+  const response = await request.get(`/oral/history/${encodeURIComponent(id)}`);
   return response.data;
 };
 

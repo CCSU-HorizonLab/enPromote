@@ -49,7 +49,7 @@ router.get('/', async (req, res) => {
 router.put('/', async (req, res) => {
     try {
         const { userid } = req.session;
-        const { privacy, notification } = req.body;
+        const { privacy, notification, learningPreferences } = req.body;
 
         if (!userid) {
             return res.json({
@@ -93,13 +93,33 @@ router.put('/', async (req, res) => {
             }
         }
 
+        // 更新学习偏好（TTS 开关、AI 教练性格与反馈语言、口语等级等）
+        if (learningPreferences && typeof learningPreferences === 'object') {
+            if (!settings.learningPreferences) {
+                settings.learningPreferences = {};
+            }
+            if (typeof learningPreferences.ttsEnabled === 'boolean') {
+                settings.learningPreferences.ttsEnabled = learningPreferences.ttsEnabled;
+            }
+            if (typeof learningPreferences.preferredAiCharacter === 'string' && learningPreferences.preferredAiCharacter.trim()) {
+                settings.learningPreferences.preferredAiCharacter = learningPreferences.preferredAiCharacter.trim().slice(0, 40);
+            }
+            if (typeof learningPreferences.useEnglishCoach === 'boolean') {
+                settings.learningPreferences.useEnglishCoach = learningPreferences.useEnglishCoach;
+            }
+            if (['primary', 'junior', 'senior', 'college'].includes(learningPreferences.defaultOralLevel)) {
+                settings.learningPreferences.defaultOralLevel = learningPreferences.defaultOralLevel;
+            }
+        }
+
         await settings.save();
 
         // 记录操作
         logUserAction(req, 'UPDATE_SETTINGS', {
             userId: userid,
             privacy: settings.privacy,
-            notification: settings.notification
+            notification: settings.notification,
+            learningPreferences: settings.learningPreferences
         });
 
         res.json({

@@ -1,6 +1,9 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const User = require('../modules/User');
+const AvgRoleplaySession = require('../modules/AvgRoleplaySession');
+const StudyRecordService = require('../modules/StudyRecordService');
 const npcProfiles = require('./data/npcProfiles.json');
 const scenarioGraph = require('./data/scenarioGraph.json');
 const { inspectMessageObjectiveFeatures, evaluateRapportSettlement } = require('./services/rapportScaleEngine');
@@ -9,8 +12,126 @@ const { generateSpeech, TTS_MODEL } = require('./services/ttsService');
 const { getSceneWordBank } = require('../config/sceneVocabularies');
 const { syncUserWordsForScene } = require('../utils/sceneWordSync');
 
-// 内存会话缓存 (按登录用户隔离，兼容未登录沙盒试玩)
+// 内存运行时缓存 + MongoDB AvgRoleplaySession 持久化
 const sessions = new Map();
+
+function buildUniqueSessionKey(sessionGroupKey) {
+  return `${sessionGroupKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function createFreshSession(sessionGroupKey, requestedRunMode = null, options = {}) {
+  const scenarioId = options.scenarioId || 'scenario_hotel_01';
+  const scenario = scenarioGraph[scenarioId] || scenarioGraph['scenario_hotel_01'];
+  const runMode = requestedRunMode === 'ng_plus' ? 'ng_plus' : 'standard';
+  return {
+    userId: options.userId || null,
+    sessionGroupKey,
+    sessionKey: buildUniqueSessionKey(sessionGroupKey),
+    chapter: String(options.chapter || 'A').toUpperCase(),
+    scenarioId: scenario.scenarioId,
+    npcId: options.npcId || 'arthur',
+    runMode,
+    activeTwist: runMode === 'ng_plus' ? selectRandomTwist(scenario) : null,
+    twistAddressed: runMode !== 'ng_plus',
+    subtitleRevealedCount: 0,
+    revealedIndices: [],
+    cluePeekCount: 0,
+    peekedClueKeys: [],
+    usedCardsMode: false,
+    round: 0,
+    status: 'active',
+    history: [],
+    factsVerified: new Set(),
+    allWeaponsHit: new Set(),
+    toneScores: [],
+    penaltyPoints: 0,
+    usedFullScaffold: false,
+    settlement: null,
+    syncedWords: [],
+    aiModelId: '',
+    startedAt: new Date(),
+    completedAt: null
+  };
+}
+
+function hydrateSessionFromDoc(doc) {
+  const obj = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  const twistObj = obj.activeTwist && obj.activeTwist.twistId ? obj.activeTwist : null;
+  return {
+    userId: obj.userId ? String(obj.userId) : null,
+    sessionGroupKey: obj.sessionGroupKey,
+    sessionKey: obj.sessionKey,
+    chapter: obj.chapter || 'A',
+    scenarioId: obj.scenarioId || 'scenario_hotel_01',
+    npcId: obj.npcId || 'arthur',
+    runMode: obj.runMode === 'ng_plus' ? 'ng_plus' : 'standard',
+    activeTwist: twistObj,
+    twistAddressed: obj.twistAddressed !== false,
+    subtitleRevealedCount: obj.subtitleRevealedCount || 0,
+    revealedIndices: Array.isArray(obj.revealedIndices) ? [...obj.revealedIndices] : [],
+    cluePeekCount: obj.cluePeekCount || 0,
+    peekedClueKeys: Array.isArray(obj.peekedClueKeys) ? [...obj.peekedClueKeys] : [],
+    usedCardsMode: Boolean(obj.usedCardsMode),
+    round: obj.round || 0,
+    status: obj.status || 'active',
+    history: Array.isArray(obj.history) ? obj.history : [],
+    factsVerified: new Set(obj.factsVerified || []),
+    allWeaponsHit: new Set(obj.allWeaponsHit || []),
+    toneScores: Array.isArray(obj.toneScores) ? [...obj.toneScores] : [],
+    penaltyPoints: obj.penaltyPoints || 0,
+    usedFullScaffold: Boolean(obj.usedFullScaffold),
+    settlement: obj.settlement || null,
+    syncedWords: Array.isArray(obj.syncedWords) ? [...obj.syncedWords] : [],
+    aiModelId: obj.aiModelId || '',
+    startedAt: obj.startedAt ? new Date(obj.startedAt) : new Date(),
+    completedAt: obj.completedAt ? new Date(obj.completedAt) : null
+  };
+}
+
+function serializeSessionToPayload(session) {
+  return {
+    userId: session.userId && mongoose.isValidObjectId(session.userId) ? session.userId : null,
+    sessionGroupKey: session.sessionGroupKey,
+    sessionKey: session.sessionKey,
+    chapter: session.chapter || 'A',
+    scenarioId: session.scenarioId || 'scenario_hotel_01',
+    npcId: session.npcId || 'arthur',
+    runMode: session.runMode || 'standard',
+    status: session.status || 'active',
+    round: session.round || 0,
+    activeTwist: session.activeTwist || undefined,
+    twistAddressed: session.twistAddressed !== false,
+    subtitleRevealedCount: session.subtitleRevealedCount || 0,
+    revealedIndices: session.revealedIndices || [],
+    cluePeekCount: session.cluePeekCount || 0,
+    peekedClueKeys: session.peekedClueKeys || [],
+    usedCardsMode: Boolean(session.usedCardsMode),
+    usedFullScaffold: Boolean(session.usedFullScaffold),
+    factsVerified: Array.from(session.factsVerified || []),
+    allWeaponsHit: Array.from(session.allWeaponsHit || []),
+    toneScores: session.toneScores || [],
+    penaltyPoints: session.penaltyPoints || 0,
+    history: session.history || [],
+    settlement: session.settlement || null,
+    syncedWords: session.syncedWords || [],
+    aiModelId: session.aiModelId || '',
+    startedAt: session.startedAt || new Date(),
+    completedAt: session.completedAt || null
+  };
+}
+
+async function persistAvgSession(session) {
+  if (!session || mongoose.connection.readyState !== 1) return;
+  try {
+    await AvgRoleplaySession.findOneAndUpdate(
+      { sessionKey: session.sessionKey },
+      { $set: serializeSessionToPayload(session) },
+      { upsert: true, new: true }
+    );
+  } catch (err) {
+    console.warn('[AVG Persist Session Warning]:', err.message);
+  }
+}
 
 const PRESTIGE_RANK = {
   assisted: 1,
@@ -107,38 +228,41 @@ function selectRandomTwist(scenario) {
   return pool[idx];
 }
 
-function getOrCreateSession(sessionId = 'default', requestedRunMode = null) {
-  const scenario = scenarioGraph['scenario_hotel_01'];
-  if (!sessions.has(sessionId)) {
-    const runMode = requestedRunMode === 'ng_plus' ? 'ng_plus' : 'standard';
-    sessions.set(sessionId, {
-      scenarioId: 'scenario_hotel_01',
-      npcId: 'arthur',
-      runMode,
-      activeTwist: runMode === 'ng_plus' ? selectRandomTwist(scenario) : null,
-      twistAddressed: runMode !== 'ng_plus',
-      subtitleRevealedCount: 0,
-      revealedIndices: [],
-      cluePeekCount: 0,
-      peekedClueKeys: [],
-      usedCardsMode: false,
-      round: 0,
-      status: 'active', // 'active' | 'completed'
-      history: [],
-      // 确定性天平跟踪状态
-      factsVerified: new Set(),     // 已确认事实: 'hasNameStated', 'hasProofProvided'
-      allWeaponsHit: new Set(),     // 已命中的武器短语
-      toneScores: [],               // 各轮 LLM 礼貌分 (0~30)
-      penaltyPoints: 0,             // 累积扣减分 (提前抢跑/粗鲁)
-      usedFullScaffold: false,      // 是否启用了保底小抄整句 (若启用则封顶2星及格)
-      settlement: null              // 结案小票数据
-    });
-  } else if (
-    requestedRunMode &&
-    (requestedRunMode === 'standard' || requestedRunMode === 'ng_plus')
-  ) {
-    const existing = sessions.get(sessionId);
-    if (existing.round === 0 && existing.history.length === 0 && existing.runMode !== requestedRunMode) {
+async function getOrCreateSession(sessionGroupKey = 'default', requestedRunMode = null, options = {}) {
+  const scenarioId = options.scenarioId || 'scenario_hotel_01';
+  const scenario = scenarioGraph[scenarioId] || scenarioGraph['scenario_hotel_01'];
+
+  if (!sessions.has(sessionGroupKey) && mongoose.connection.readyState === 1) {
+    try {
+      const latestDoc = await AvgRoleplaySession.findOne({
+        sessionGroupKey,
+        status: { $ne: 'abandoned' }
+      }).sort({ createdAt: -1 });
+      if (latestDoc) {
+        sessions.set(sessionGroupKey, hydrateSessionFromDoc(latestDoc));
+      }
+    } catch (err) {
+      console.warn('[AVG Hydrate Session Warning]:', err.message);
+    }
+  }
+
+  if (!sessions.has(sessionGroupKey)) {
+    sessions.set(sessionGroupKey, createFreshSession(sessionGroupKey, requestedRunMode, options));
+  } else {
+    const existing = sessions.get(sessionGroupKey);
+    if (options.userId && !existing.userId) {
+      existing.userId = options.userId;
+    }
+    if (options.chapter) {
+      existing.chapter = String(options.chapter).toUpperCase();
+    }
+    if (
+      requestedRunMode &&
+      (requestedRunMode === 'standard' || requestedRunMode === 'ng_plus') &&
+      existing.round === 0 &&
+      existing.history.length === 0 &&
+      existing.runMode !== requestedRunMode
+    ) {
       existing.runMode = requestedRunMode;
       existing.activeTwist = requestedRunMode === 'ng_plus' ? selectRandomTwist(scenario) : null;
       existing.twistAddressed = requestedRunMode !== 'ng_plus';
@@ -148,7 +272,7 @@ function getOrCreateSession(sessionId = 'default', requestedRunMode = null) {
       existing.peekedClueKeys = [];
     }
   }
-  return sessions.get(sessionId);
+  return sessions.get(sessionGroupKey);
 }
 
 // 计算当前交涉阶段节奏 (防一回杀节奏锁)
@@ -241,27 +365,53 @@ async function buildAndFinalizeSettlement(session, { scenario, npc, finalStateme
   };
 
   session.status = 'completed';
+  session.completedAt = new Date();
+  if (receiptData?._aiModelId && !session.aiModelId) {
+    session.aiModelId = receiptData._aiModelId;
+  }
   session.settlement = settlement;
 
   if (userId) {
+    session.userId = userId;
     settlement.persistedChapter = await persistAvgSettlementToChapter({
       userId,
       chapterId,
       settlement
     });
+    if (mongoose.connection.readyState === 1) {
+      try {
+        const startMs = session.startedAt ? new Date(session.startedAt).getTime() : Date.now();
+        const elapsedMin = Math.max(0.5, Number(((Date.now() - startMs) / 60000).toFixed(2)));
+        await StudyRecordService.recordStudyActivity(String(userId), 'avgRoleplay', {
+          studyTime: elapsedMin,
+          wordsCount: session.allWeaponsHit?.size || 0,
+          accuracy: settlement.finalScore,
+          score: settlement.finalScore,
+          startTime: session.startedAt || new Date(),
+          endTime: session.completedAt
+        });
+      } catch (srErr) {
+        console.warn('[AVG StudyRecord Warning]:', srErr.message);
+      }
+    }
   }
 
+  await persistAvgSession(session);
   return settlement;
 }
 
 /**
  * GET /api/avg-test/init
  */
-router.get('/init', (req, res) => {
+router.get('/init', async (req, res) => {
   try {
     const sessionId = resolveSessionId(req, req.query.sessionId);
     const requestedRunMode = req.query.runMode || null;
-    const session = getOrCreateSession(sessionId, requestedRunMode);
+    const chapter = String(req.query.chapter || 'A').toUpperCase();
+    const session = await getOrCreateSession(sessionId, requestedRunMode, {
+      userId: req.session?.userid || null,
+      chapter
+    });
     const scenario = scenarioGraph[session.scenarioId];
     const npc = npcProfiles[session.npcId];
 
@@ -367,7 +517,10 @@ router.post('/chat', async (req, res) => {
       return res.status(400).json({ success: false, message: '输入内容或录音不能为空' });
     }
 
-    const session = getOrCreateSession(sessionId);
+    const session = await getOrCreateSession(sessionId, null, {
+      userId: req.session?.userid || null,
+      chapter
+    });
     if (usedFullScaffold === true) {
       session.usedFullScaffold = true;
     }
@@ -424,23 +577,30 @@ router.post('/chat', async (req, res) => {
       twistAlreadyAddressed: session.twistAddressed
     });
 
+    if (aiResult?._aiModelId) {
+      session.aiModelId = aiResult._aiModelId;
+    }
     if (session.runMode === 'ng_plus' && aiResult.evaluation?.twistAddressed === true) {
       session.twistAddressed = true;
     }
 
     session.round += 1;
     session.history.push({
+      round: session.round,
       role: 'user',
       content: userMessage,
+      inputMode: isVoiceInput ? 'voice' : (inputMode === 'cards' ? 'cards' : 'typing'),
       isVoiceInput,
       evaluation: {
         toneScore: aiResult.evaluation.toneScore,
         toneFeedback: aiResult.evaluation.toneFeedback,
         dynamicTag: penaltyTag || aiResult.evaluation.dynamicTag,
-        twistAddressed: aiResult.evaluation.twistAddressed !== false
+        twistAddressed: aiResult.evaluation.twistAddressed !== false,
+        weaponsHitInTurn: objectiveTriggers.weaponsHit || []
       }
     });
     session.history.push({
+      round: session.round,
       role: 'assistant',
       content: aiResult.npcReply,
       emotion: aiResult.emotion
@@ -487,6 +647,10 @@ router.post('/chat', async (req, res) => {
       } catch (ttsErr) {
         console.warn('[AVG Chat TTS Warning]:', ttsErr.message);
       }
+    }
+
+    if (!isAutoCompleted) {
+      await persistAvgSession(session);
     }
 
     res.json({
@@ -587,7 +751,10 @@ router.post('/resolve-check', async (req, res) => {
   try {
     const { sessionId: rawSessionId = 'default', chapter = 'A', finalStatement } = req.body || {};
     const sessionId = resolveSessionId(req, rawSessionId);
-    const session = getOrCreateSession(sessionId);
+    const session = await getOrCreateSession(sessionId, null, {
+      userId: req.session?.userid || null,
+      chapter
+    });
 
     if (session.status === 'completed' && session.settlement) {
       if (req.session?.userid && !session.settlement.persistedChapter?.persisted) {
@@ -654,7 +821,10 @@ router.post('/sync-words', async (req, res) => {
     }
 
     const sessionId = resolveSessionId(req, rawSessionId);
-    const session = sessions.get(sessionId);
+    const session = await getOrCreateSession(sessionId, null, {
+      userId: req.session?.userid || null,
+      chapter
+    });
 
     const candidateWords = [...(Array.isArray(words) ? words : [])];
     const effectiveTakeaway = takeaway || session?.settlement?.oneKeyTakeaway?.nativeSentence || session?.settlement?.oneKeyTakeaway?.english || '';
@@ -685,6 +855,11 @@ router.post('/sync-words', async (req, res) => {
       dueNow: true
     });
 
+    if (session) {
+      session.syncedWords = Array.from(new Set([...(session.syncedWords || []), ...syncedWords.map(w => w.word || w)]));
+      await persistAvgSession(session);
+    }
+
     res.json({
       success: true,
       data: {
@@ -706,14 +881,17 @@ router.post('/sync-words', async (req, res) => {
  * POST /api/avg-test/reveal-subtitle
  * 二周目盲听模式：记录玩家点击“显露台词”次数（触发后剥夺黑金纯度认证）
  */
-router.post('/reveal-subtitle', (req, res) => {
+router.post('/reveal-subtitle', async (req, res) => {
   try {
     const { sessionId: rawSessionId = 'default', bubbleKey = 'unknown' } = req.body || {};
     const sessionId = resolveSessionId(req, rawSessionId);
-    const session = getOrCreateSession(sessionId);
+    const session = await getOrCreateSession(sessionId, null, {
+      userId: req.session?.userid || null
+    });
     if (!session.revealedIndices.includes(bubbleKey)) {
       session.revealedIndices.push(bubbleKey);
       session.subtitleRevealedCount += 1;
+      await persistAvgSession(session);
     }
     res.json({
       success: true,
@@ -731,17 +909,20 @@ router.post('/reveal-subtitle', (req, res) => {
  * POST /api/avg-test/peek-clue
  * 二周目盲听微梯缓冲：仅查看要点线索（1次内扣5分但保留黑金资格；>=2次放弃纯度）
  */
-router.post('/peek-clue', (req, res) => {
+router.post('/peek-clue', async (req, res) => {
   try {
     const { sessionId: rawSessionId = 'default', bubbleKey = 'opening' } = req.body || {};
     const sessionId = resolveSessionId(req, rawSessionId);
-    const session = getOrCreateSession(sessionId);
+    const session = await getOrCreateSession(sessionId, null, {
+      userId: req.session?.userid || null
+    });
     if (!Array.isArray(session.peekedClueKeys)) {
       session.peekedClueKeys = [];
     }
     if (!session.peekedClueKeys.includes(bubbleKey)) {
       session.peekedClueKeys.push(bubbleKey);
       session.cluePeekCount = (session.cluePeekCount || 0) + 1;
+      await persistAvgSession(session);
     }
     res.json({
       success: true,
@@ -758,17 +939,129 @@ router.post('/peek-clue', (req, res) => {
 });
 
 /**
+ * GET /api/avg-test/history
+ * 查询当前登录用户的 AVG 角色扮演历史对局列表
+ */
+router.get('/history', async (req, res) => {
+  try {
+    const userId = req.session?.userid;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: '请先登录查看角色扮演历史记录' });
+    }
+
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const filter = { userId };
+    if (req.query.chapter) {
+      filter.chapter = String(req.query.chapter).trim().toUpperCase();
+    }
+    if (req.query.status && ['active', 'completed', 'abandoned'].includes(req.query.status)) {
+      filter.status = req.query.status;
+    }
+
+    const [items, total, completedDocs] = await Promise.all([
+      AvgRoleplaySession.find(filter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select('sessionKey chapter scenarioId npcId runMode status round allWeaponsHit factsVerified settlement syncedWords aiModelId startedAt completedAt createdAt')
+        .lean(),
+      AvgRoleplaySession.countDocuments(filter),
+      AvgRoleplaySession.find({ userId, status: 'completed' })
+        .select('settlement.finalScore settlement.stars settlement.prestigeTier')
+        .lean()
+    ]);
+
+    const bestScore = completedDocs.reduce((m, d) => Math.max(m, d.settlement?.finalScore || 0), 0);
+    const bestStars = completedDocs.reduce((m, d) => Math.max(m, d.settlement?.stars || 0), 0);
+    const blackGoldCount = completedDocs.filter(d => d.settlement?.prestigeTier === 'black_gold').length;
+
+    res.json({
+      success: true,
+      data: {
+        sessions: items,
+        stats: {
+          totalRuns: total,
+          completedRuns: completedDocs.length,
+          bestScore,
+          bestStars,
+          blackGoldCount
+        },
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit) || 1
+        }
+      }
+    });
+  } catch (error) {
+    console.error('[AVG History List Error]:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
+ * GET /api/avg-test/history/:id
+ * 查询单局角色扮演完整对白与结案小票回放
+ */
+router.get('/history/:id', async (req, res) => {
+  try {
+    const userId = req.session?.userid;
+    if (!userId) {
+      return res.status(401).json({ success: false, message: '请先登录' });
+    }
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, message: '无效的对局记录 ID' });
+    }
+
+    const sessionDoc = await AvgRoleplaySession.findOne({ _id: req.params.id, userId }).lean();
+    if (!sessionDoc) {
+      return res.status(404).json({ success: false, message: '角色扮演记录不存在' });
+    }
+
+    res.json({
+      success: true,
+      data: sessionDoc
+    });
+  } catch (error) {
+    console.error('[AVG History Detail Error]:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+/**
  * POST /api/avg-test/reset
  * GET  /api/avg-test/reset
  */
-router.all('/reset', (req, res) => {
+router.all('/reset', async (req, res) => {
   try {
     const rawSessionId = req.body?.sessionId || req.query?.sessionId || 'default';
-    const sessionId = resolveSessionId(req, rawSessionId);
+    const sessionGroupKey = resolveSessionId(req, rawSessionId);
     const runMode = req.body?.runMode || req.query?.runMode || null;
-    sessions.delete(sessionId);
+    const chapter = String(req.body?.chapter || req.query?.chapter || 'A').toUpperCase();
+
+    const cached = sessions.get(sessionGroupKey);
+    if (cached && cached.status === 'active' && (cached.round > 0 || cached.history?.length > 0)) {
+      cached.status = 'abandoned';
+      cached.completedAt = new Date();
+      await persistAvgSession(cached);
+    }
+
+    if (mongoose.connection.readyState === 1) {
+      await AvgRoleplaySession.updateMany(
+        { sessionGroupKey, status: 'active', round: { $gt: 0 } },
+        { $set: { status: 'abandoned', completedAt: new Date() } }
+      );
+      await AvgRoleplaySession.deleteMany({ sessionGroupKey, status: 'active', round: 0 });
+    }
+
+    sessions.delete(sessionGroupKey);
     if (runMode) {
-      getOrCreateSession(sessionId, runMode);
+      await getOrCreateSession(sessionGroupKey, runMode, {
+        userId: req.session?.userid || null,
+        chapter
+      });
     }
     res.json({ success: true, message: 'Session reset successfully', runMode: runMode || 'standard' });
   } catch (error) {

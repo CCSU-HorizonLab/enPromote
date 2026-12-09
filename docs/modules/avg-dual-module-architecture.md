@@ -116,19 +116,21 @@ $$
 
 ## 四、 后端接口一览 (`/api/avg-test`)
 
-> 挂载于 `server/app.js` 的 `requireAuth` 之前，支持游客沙盒试玩；已登录用户自动按 `${sessionId}_user_${userid}` 隔离内存会话，并在结案与词库同步时持久化至 MongoDB。
+> 挂载于 `server/app.js` 的 `requireAuth` 之前，支持游客沙盒试玩；已登录用户自动按 `${sessionId}_user_${userid}` 隔离并持久化到 MongoDB `AvgRoleplaySession`（支持断点恢复与历史对局回放），并在结案与词库同步时写入 `User.chapters` 与 `StudyRecord`（`avgRoleplay`）。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/avg-test/init` | 初始化或恢复会话；支持 `runMode=standard\|ng_plus`，返回 NPC 资料、场景情报、`tacticalRounds`、`activeTwist` 与实时分数 |
-| POST | `/api/avg-test/chat` | 提交玩家文本或语音 Base64（`audioBase64`）；执行防抢跑与词块扫描、调用 Gemini 评估并可同步生成 TTS 音频；第 3 回合自动结案 |
+| GET | `/api/avg-test/init` | 初始化或从 `AvgRoleplaySession` 恢复会话；支持 `runMode=standard\|ng_plus`，返回 NPC 资料、场景情报、`tacticalRounds`、`activeTwist` 与实时分数 |
+| POST | `/api/avg-test/chat` | 提交玩家文本或语音 Base64（`audioBase64`）；执行防抢跑与词块扫描、调用 Gemini 评估并持久化每轮对话，第 3 回合自动结案 |
 | POST | `/api/avg-test/transcribe` | 独立调用 Gemini 原生多模态音频转写接口 |
 | POST | `/api/avg-test/tts` | 调用 `gemini-3.8-flash-lite-tts` 为指定英文文本按播音音色合成 WAV Data URL |
-| POST | `/api/avg-test/resolve-check` | 手动触发终局天平结算、生成 `oneKeyTakeaway` 并调用 `persistAvgSettlementToChapter()` 写入 `User.chapters` |
-| POST | `/api/avg-test/sync-words` | 登录态下提取金句与命中词块中的场景关键词，写入模块 A `UserWord`（`source: 'avg_boss'`, `dueNow: true`） |
-| POST | `/api/avg-test/reveal-subtitle` | 二周目记录用户“查看完整台词”次数（触发后剥夺黑金纯度） |
+| POST | `/api/avg-test/resolve-check` | 手动触发终局天平结算、生成 `oneKeyTakeaway`，持久化至 `AvgRoleplaySession`、`User.chapters` 与 `StudyRecord` |
+| POST | `/api/avg-test/sync-words` | 登录态下提取金句与命中词块中的场景关键词，写入模块 A `UserWord`（`source: 'avg_boss'`, `dueNow: true`）并回写 `syncedWords` |
+| POST | `/api/avg-test/reveal-subtitle` | 二周目记录用户“查看完整台词”次数（触发后剥夺黑金纯度）并落库 |
 | POST | `/api/avg-test/peek-clue` | 二周目记录“要点线索”查看次数并实时重算缓冲扣分（-5 / -10）与黑金资格 |
-| ALL | `/api/avg-test/reset` | 重置当前会话并可指定下一局 `runMode` |
+| GET | `/api/avg-test/history` | 获取当前登录用户的 AVG 角色扮演历史对局列表与战绩统计（需登录） |
+| GET | `/api/avg-test/history/:id` | 获取单局角色扮演完整对白与结案小票回放详情（需登录） |
+| ALL | `/api/avg-test/reset` | 将未完结活动局标记为 `abandoned`（保留已完成对局历史），开启新会话 |
 
 ---
 

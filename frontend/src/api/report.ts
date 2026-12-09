@@ -9,6 +9,8 @@ export interface DailyStudyReport {
     listening: number;             // 听力练习时长
     spelling: number;              // 拼写练习时长
     aiPractice: number;            // AI练习时长
+    oral?: number;                 // AI口语练习时长
+    avgRoleplay?: number;          // AVG角色扮演时长
   };
   wordsLearned: {                  // 单词学习统计
     newWords: number;              // 新学单词数
@@ -18,6 +20,9 @@ export interface DailyStudyReport {
     spellingAccuracy: number;      // 拼写正确率（0-100）
     listeningCompletion: number;   // 听力完成度（0-100）
     aiPracticeCount: number;       // AI练习次数
+    oralAvgScore?: number;         // AI口语平均分
+    oralPracticeCount?: number;    // AI口语练习次数
+    avgSessionCount?: number;      // AVG角色扮演完成局数
   };
   achievements: {                  // 成就统计
     continuousDays: number;        // 连续学习天数

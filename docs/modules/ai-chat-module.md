@@ -28,11 +28,13 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | POST | `/api/aiApi/aiChat` | SSE 流式自由对话 |
-| GET | `/api/aiApi/history_messages` | 获取普通对话历史消息 |
-| POST | `/api/aiApi/restartConversation` | 清空并重启对话 |
+| GET | `/api/aiApi/history_messages` | 获取普通对话历史消息（支持 `?sessionId=`） |
+| POST | `/api/aiApi/restartConversation` | 归档当前自由对话（保留历史会话记录）并重置新会话 |
+| GET | `/api/aiApi/freeChatSessions` | 获取自由 AI 对话的历史会话列表（含进行中与已归档） |
+| GET | `/api/aiApi/freeChatSessions/:sessionId` | 获取指定自由对话会话的完整消息详情 |
 | POST | `/api/aiApi/ai_generate_question` | AI 生成题目 |
 | GET | `/api/aiApi/practice_words` | 获取当前用户可练词汇清单 |
-| POST | `/api/aiApi/oralCoachFeedback` | 基于口语评测结果返回结构化 JSON 教练反馈与下一步训练指令 |
+| POST | `/api/aiApi/oralCoachFeedback` | 基于口语评测结果返回结构化 JSON 教练反馈，传入 `recordId` 时回写 `OralPracticeRecord` |
 | POST | `/api/aiApi/startTaskChat` | 创建任务式场景对话会话（`AiChatSession`） |
 | POST | `/api/aiApi/taskChat` | 推进任务对话并追踪目标词使用 |
 | GET | `/api/aiApi/getSessionStatus/:sessionId` | 查询任务会话进度与任务完成状态 |
@@ -48,17 +50,21 @@
 | POST | `/api/question/generate` | 生成第 4 关情景题（默认使用后台统一配置模型；可选 `aiProvider` 覆盖） |
 | GET | `/api/question/list` | 查询用户题目列表 |
 | POST | `/api/question/submit` | 提交题目作答结果 |
-| POST | `/api/listening/generate` | 生成场景听力素材与理解题（统一走 `aiGateway` 当前激活模型） |
+| POST | `/api/listening/generate` | 生成场景听力素材与理解题（统一走 `aiGateway`），登录态自动入库 `ListeningExerciseRecord` 并返回 `exerciseId` |
+| POST | `/api/listening/:id/submit` | 提交听力作答并自动判分持久化 |
+| GET | `/api/listening/history` | 获取用户 AI 听力练习历史记录 |
 
 ### 3. 口语评测接口 (`/api/oral` -> `server/router/oral.js`)
 
-> 注：在 `server/app.js` 中，`/api/oral` 挂载于 `requireAuth` 之前，保持公开可测。
+> 注：在 `server/app.js` 中，`/api/oral` 挂载于 `requireAuth` 之前，保持公开可测；已登录用户的评测会自动保存至 `OralPracticeRecord` 并返回 `recordId`。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/oral/evaluate` | 单条音频评测（`multipart/form-data`，支持 `.pcm` / `.wav` / `.webm`） |
-| POST | `/api/oral/batch-evaluate` | 批量文本对照评测 |
+| POST | `/api/oral/evaluate` | 单条音频评测（`multipart/form-data`，支持 `.pcm` / `.wav` / `.webm`），已登录时落库并返回 `recordId` |
+| POST | `/api/oral/batch-evaluate` | 批量文本对照评测，已登录时逐条落库并按 `batchGroupId` 归组 |
 | GET | `/api/oral/config` | 返回支持的题型（`word/sentence/paragraph/free`）与学段等级（`primary/junior/senior/college`） |
+| GET | `/api/oral/history` | 获取当前登录用户的口语评测历史、平均分与高频弱项词（需登录） |
+| GET | `/api/oral/history/:id` | 获取单条口语评测完整详情（含词/音素打分与 AI 教练反馈，需登录） |
 
 ---
 
@@ -70,7 +76,11 @@
 
 ### 2. aiConversation (`server/modules/aiConversation.js`) & Question (`server/modules/Question.js`)
 
-分别保存自由对话历史以及第 4 关 AI 生成题目及作答记录。
+分别保存自由对话历史（支持 `sessionId` 多会话归档与 `aiModelId` 记录）以及第 4 关 AI 生成题目及作答记录。
+
+### 3. OralPracticeRecord (`server/modules/OralPracticeRecord.js`) & ListeningExerciseRecord (`server/modules/ListeningExerciseRecord.js`)
+
+分别持久化每次讯飞/Mock 口语评测的得分维度、词级/音素弱项、关联 AI 教练反馈，以及 AI 听力生成材料与作答成绩。
 
 ### 3. 口语评测服务与凭证配置
 

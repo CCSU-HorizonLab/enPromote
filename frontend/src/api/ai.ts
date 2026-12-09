@@ -41,6 +41,7 @@ interface OralCoachFeedbackRequest {
     mode?: string;
     useEnglish?: boolean;
     practiceWords?: string[];
+    recordId?: string;
 }
 
 interface OralCoachFeedback {
@@ -49,11 +50,43 @@ interface OralCoachFeedback {
     retryText: string;
     nextPrompt: string;
     nextTargetText: string;
+    aiModelId?: string;
 }
 
 function getOralCoachFeedback(data: OralCoachFeedbackRequest): Promise<ApiResponse<OralCoachFeedback>> {
     return request.post('/aiApi/oralCoachFeedback', data);
 }
 
-export { getHistoryMessages, restartConversation, getPracticeWords, getOralCoachFeedback };
-export type { PracticeWord, PracticeWordsResponse };
+interface FreeChatSessionSummary {
+    id: string;
+    sessionId: string;
+    title: string;
+    character: string;
+    scene: string;
+    status: 'active' | 'archived';
+    useEnglish: boolean;
+    aiModelId?: string;
+    messageCount: number;
+    lastMessage: string;
+    createdAt: string;
+    updatedAt: string;
+    archivedAt?: string | null;
+}
+
+function getFreeChatSessions(limit = 20): Promise<ApiResponse<{ sessions: FreeChatSessionSummary[] }>> {
+    return request.get('/aiApi/freeChatSessions', { params: { limit } });
+}
+
+function getFreeChatSessionDetail(sessionId: string): Promise<ApiResponse> {
+    return request.get(`/aiApi/freeChatSessions/${encodeURIComponent(sessionId)}`);
+}
+
+export {
+    getHistoryMessages,
+    restartConversation,
+    getPracticeWords,
+    getOralCoachFeedback,
+    getFreeChatSessions,
+    getFreeChatSessionDetail
+};
+export type { PracticeWord, PracticeWordsResponse, FreeChatSessionSummary };

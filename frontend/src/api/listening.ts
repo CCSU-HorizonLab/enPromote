@@ -13,6 +13,7 @@ import request from '../utils/request';
 export function generateListeningContent(params: {
   scene: string;
   targetWords: string[];
+  chapter?: string;
   difficulty?: string;
   questionCount?: number;
 }) {
@@ -20,5 +21,29 @@ export function generateListeningContent(params: {
     url: '/listening/generate',
     method: 'post',
     data: params
+  }).then(response => response.data);
+}
+
+export function submitListeningAnswers(
+  exerciseId: string,
+  payload: { answers: number[]; timeSpentSeconds?: number }
+) {
+  return request({
+    url: `/listening/${encodeURIComponent(exerciseId)}/submit`,
+    method: 'post',
+    data: payload
+  }).then(response => response.data);
+}
+
+export function getListeningHistory(params?: {
+  chapter?: string;
+  status?: 'generated' | 'completed';
+  page?: number;
+  limit?: number;
+}) {
+  return request({
+    url: '/listening/history',
+    method: 'get',
+    params
   }).then(response => response.data);
 }

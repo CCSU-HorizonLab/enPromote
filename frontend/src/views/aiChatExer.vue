@@ -234,6 +234,7 @@ interface PracticeTurn {
   targetWord: string
   prompt: string
   targetText: string
+  parentRecordId?: string
   result?: OralEvaluationResult
   coachReply?: string
   nextAction?: 'retry' | 'next'
@@ -488,7 +489,10 @@ async function evaluateCurrentTurn(audio: Blob) {
       audio,
       texts: [currentTurn.value.targetText],
       category: 'sentence',
-      level: 'senior'
+      level: 'senior',
+      source: 'review_ai_chat',
+      practiceMode: currentTurn.value.parentRecordId ? 'coach_retry' : 'sentence',
+      parentRecordId: currentTurn.value.parentRecordId
     })
 
     if (!response.success || !response.data?.length) {
@@ -552,7 +556,8 @@ async function generateCoachFeedback(result: OralEvaluationResult) {
       evaluation: result,
       mode: mode.value,
       useEnglish: useEnglish.value,
-      practiceWords: practiceWords.value.map((word) => word.word)
+      practiceWords: practiceWords.value.map((word) => word.word),
+      recordId: result.recordId
     })
 
     if (response.data?.code === 200 && response.data.data) {
@@ -710,6 +715,7 @@ function prepareRetryTurn() {
     ...currentTurn.value,
     prompt: currentTurn.value.nextPrompt || '复练低分片段',
     targetText: retryText,
+    parentRecordId: currentTurn.value.result?.recordId || currentTurn.value.parentRecordId,
     result: undefined,
     coachReply: currentTurn.value.coachReply,
     nextAction: undefined,
@@ -723,6 +729,7 @@ function prepareRetryTurn() {
 function retryCurrentTurn() {
   turns.value[currentTurnIndex.value] = {
     ...currentTurn.value,
+    parentRecordId: undefined,
     result: undefined,
     coachReply: undefined,
     nextAction: undefined,

@@ -665,6 +665,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import NpcAvatarStage from '@/components/avg/NpcAvatarStage.vue';
 import SceneBackdrop from '@/components/avg/SceneBackdrop.vue';
+import { getUserSettings, updateUserSettings } from '@/api/settings';
 
 const route = useRoute();
 const router = useRouter();
@@ -884,6 +885,9 @@ const audioCacheMap = new Map<string, string>();
 function toggleTTS() {
   ttsEnabled.value = !ttsEnabled.value;
   localStorage.setItem('avg_tts_enabled', ttsEnabled.value ? 'true' : 'false');
+  if (scenarioData.value?.isLoggedIn) {
+    void updateUserSettings({ learningPreferences: { ttsEnabled: ttsEnabled.value } }).catch(() => {});
+  }
   if (ttsEnabled.value) {
     showToast('🔊 已开启 NPC 语音自动朗读 (Gemini 3.8 Flash-Lite TTS)');
   } else {
@@ -1484,6 +1488,17 @@ async function loadInitData(targetMode?: 'standard' | 'ng_plus') {
       ngCallStarted.value = runMode.value !== 'ng_plus' || currentRound.value > 0 || (json.data.history?.length || 0) > 0 || isCompleted.value;
       if (runMode.value === 'ng_plus' && currentRound.value === 0) {
         inputMode.value = 'speak';
+      }
+      if (json.data.isLoggedIn) {
+        getUserSettings()
+          .then((res) => {
+            const pref = res?.data?.data?.learningPreferences;
+            if (pref && typeof pref.ttsEnabled === 'boolean') {
+              ttsEnabled.value = pref.ttsEnabled;
+              localStorage.setItem('avg_tts_enabled', pref.ttsEnabled ? 'true' : 'false');
+            }
+          })
+          .catch(() => {});
       }
       await scrollToBottom();
     }

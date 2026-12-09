@@ -33,6 +33,14 @@ const studyRecordSchema = new mongoose.Schema({
         aiPractice: {
             type: Number,
             default: 0
+        },
+        oral: {
+            type: Number,
+            default: 0
+        },
+        avgRoleplay: {
+            type: Number,
+            default: 0
         }
     },
     // 单词学习统计
@@ -59,6 +67,18 @@ const studyRecordSchema = new mongoose.Schema({
         aiPracticeCount: {
             type: Number,
             default: 0
+        },
+        oralAvgScore: {
+            type: Number,
+            default: 0
+        },
+        oralPracticeCount: {
+            type: Number,
+            default: 0
+        },
+        avgSessionCount: {
+            type: Number,
+            default: 0
         }
     },
     // 效率指标
@@ -80,9 +100,10 @@ const studyRecordSchema = new mongoose.Schema({
     sessions: [{
         startTime: Date,
         endTime: Date,
-        module: String, // 'vocabulary', 'listening', 'spelling', 'aiPractice'
+        module: String, // 'vocabulary', 'listening', 'spelling', 'aiPractice', 'oral', 'avgRoleplay'
         wordsCount: Number,
-        accuracy: Number
+        accuracy: Number,
+        score: Number
     }]
 }, {
     timestamps: true

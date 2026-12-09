@@ -834,6 +834,13 @@ router.post('/generate', async (req, res) => {
         }
       }
 
+      if (savedQuestionIds.length > 0 && completion.modelId) {
+        await Question.updateMany(
+          { _id: { $in: savedQuestionIds } },
+          { $set: { aiModelId: completion.modelId } }
+        );
+      }
+
       logger.info(`成功保存 ${savedQuestions.length} 道题目到数据库`);
 
       res.json({

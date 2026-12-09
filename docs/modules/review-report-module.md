@@ -77,7 +77,9 @@
     vocabulary: Number,
     listening: Number,
     spelling: Number,
-    aiPractice: Number
+    aiPractice: Number,
+    oral: Number,
+    avgRoleplay: Number
   },
   wordsLearned: {
     newWords: Number,
@@ -86,7 +88,10 @@
   practiceStats: {
     spellingAccuracy: Number,
     listeningCompletion: Number,
-    aiPracticeCount: Number
+    aiPracticeCount: Number,
+    oralAvgScore: Number,
+    oralPracticeCount: Number,
+    avgSessionCount: Number
   },
   efficiency: {
     wordsPerMinute: Number,
@@ -96,8 +101,11 @@
   sessions: [{
     startTime: Date,
     endTime: Date,
-    module: String,            // 'vocabulary' | 'listening' | 'spelling' | 'aiPractice'
+    module: String,            // 'vocabulary' | 'listening' | 'spelling' | 'aiPractice' | 'oral' | 'avgRoleplay'
     wordsCount: Number,
+    accuracy: Number,
+    score: Number
+  }]
     accuracy: Number
   }]
 }

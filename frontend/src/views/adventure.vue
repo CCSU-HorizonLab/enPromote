@@ -322,6 +322,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getUserInfo, changeInfo, switchChapter } from '@/api/auth'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { getReviewWords, submitBatchWordReview } from '@/api/word'
+import { saveAdventureAttempt, getChapterWordAssessments } from '@/api/adventure'
 import { toast, modal } from '@/utils/toastService'
 import { stopSpeechPlayback } from '@/utils/speechPlayer'
 
@@ -783,10 +784,31 @@ const saveVocabAssessments = (updates = {}, chapter = currentChapterId.value) =>
   }
 }
 
+const syncDbWordAssessments = async (chapter = currentChapterId.value) => {
+  try {
+    const res = await getChapterWordAssessments(chapter)
+    const dbAssessments = res?.data?.data?.assessments
+    if (dbAssessments && Object.keys(dbAssessments).length > 0) {
+      saveVocabAssessments(dbAssessments, chapter)
+    }
+  } catch {
+    // 非阻断：未登录或离线时自动退回 localStorage 缓存
+  }
+}
+
+const persistStageAttempt = async (payload) => {
+  try {
+    await saveAdventureAttempt(payload)
+  } catch (err) {
+    console.warn('保存闯关历史记录失败:', err)
+  }
+}
+
 const startSpellingPractice = async () => {
   try {
     // 使用当前章节获取单词列表
     const activeChapter = currentChapterId.value
+    await syncDbWordAssessments(activeChapter)
 
     // 获取单词列表（复用词汇练习的单词）
     const response = await fetch(`/api/word/getWordList?chapter=${activeChapter}&index=0`)
@@ -898,7 +920,26 @@ const handleVocabularyComplete = async (stats) => {
   const studyTime = stats.studyTime || 0; // 使用前端记录的实际学习时长
   const totalWords = stats.wordsCount || vocabularyWords.value.length || 0
   const recognizedWords = knownWords.value || 0
-  const recognitionAccuracy = totalWords > 0 ? (recognizedWords / totalWords) * 100 : 0
+  const recognitionAccuracy = totalWords > 0 ? Math.round((recognizedWords / totalWords) * 100) : 0
+
+  await persistStageAttempt({
+    chapter: stats?.chapter || currentChapterId.value,
+    levelKey: 'wordP',
+    totalCount: totalWords,
+    correctCount: recognizedWords,
+    vagueCount: vagueWords.value || 0,
+    unknownCount: unknownWords.value || 0,
+    accuracy: recognitionAccuracy,
+    durationSeconds: Math.round((Number(studyTime) || 0) * 60),
+    itemResults: Array.isArray(stats?.reviewItems)
+      ? stats.reviewItems.map((it) => ({
+          word: it.word,
+          status: it.newStatus,
+          isCorrect: it.isCorrect
+        }))
+      : []
+  })
+
   if (studyTime > 0) {
     try {
       await fetch('/api/report/record', {
@@ -1130,6 +1171,25 @@ const handleSpellingComplete = async (stats) => {
     accuracy
   })
 
+  const durationSeconds = spellingStartTime.value
+    ? Math.max(0, Math.round((Date.now() - new Date(spellingStartTime.value).getTime()) / 1000))
+    : 0
+  await persistStageAttempt({
+    chapter: currentChapterId.value,
+    levelKey: 'spellP',
+    totalCount: total || spellingWords.value.length,
+    correctCount: correctSpellings.value,
+    accuracy,
+    durationSeconds,
+    itemResults: Array.isArray(stats?.reviewItems)
+      ? stats.reviewItems.map((it) => ({
+          word: it.word,
+          status: it.newStatus,
+          isCorrect: it.isCorrect
+        }))
+      : []
+  })
+
   // 完成第二关
   showSpellingComplete.value = true
   await completeLevel('spellP')
@@ -1185,6 +1245,7 @@ const startListeningPractice = async () => {
   }
 
   try {
+    await syncDbWordAssessments(activeChapter)
     // 获取需要听力练习的单词（按当前章节筛选场景词）
     const { data } = await getReviewWords({ chapter: activeChapter })
 
@@ -1246,6 +1307,26 @@ const handleListeningComplete = async (stats) => {
     wordsCount: stats?.total || listeningWords.value.length,
     accuracy: stats?.accuracy || 0
   })
+
+  const durationSeconds = listeningStartTime.value
+    ? Math.max(0, Math.round((Date.now() - new Date(listeningStartTime.value).getTime()) / 1000))
+    : 0
+  await persistStageAttempt({
+    chapter: currentChapterId.value,
+    levelKey: 'listenP',
+    totalCount: stats?.total || listeningWords.value.length,
+    correctCount: stats?.correct || 0,
+    accuracy: stats?.accuracy || 0,
+    durationSeconds,
+    itemResults: Array.isArray(stats?.reviewItems)
+      ? stats.reviewItems.map((it) => ({
+          word: it.word,
+          status: it.newStatus,
+          isCorrect: it.isCorrect
+        }))
+      : []
+  })
+
   showListeningComplete.value = true
   await completeLevel('listenP')
 }
@@ -1314,14 +1395,15 @@ const startAIQuestionPractice = async () => {
 
 const handleAIQuestionComplete = async (stats) => {
   aiQuestionStats.value = stats
+  const committedAnswers = [...sessionAIQuestionAnswers.value]
 
-  if (sessionAIQuestionAnswers.value.length > 0) {
-    aiQuestionAnswers.value = [...aiQuestionAnswers.value, ...sessionAIQuestionAnswers.value]
+  if (committedAnswers.length > 0) {
+    aiQuestionAnswers.value = [...aiQuestionAnswers.value, ...committedAnswers]
     try {
       const savedAnswers = JSON.parse(localStorage.getItem(questionAnswersKey.value) || '[]')
       localStorage.setItem(
         questionAnswersKey.value,
-        JSON.stringify([...savedAnswers, ...sessionAIQuestionAnswers.value])
+        JSON.stringify([...savedAnswers, ...committedAnswers])
       )
     } catch {
       // ignore storage quota errors
@@ -1335,6 +1417,25 @@ const handleAIQuestionComplete = async (stats) => {
     wordsCount: stats?.total || aiQuestionAnswers.value.length,
     accuracy: stats?.accuracy || 0
   })
+
+  const durationSeconds = aiQuestionStartTime.value
+    ? Math.max(0, Math.round((Date.now() - new Date(aiQuestionStartTime.value).getTime()) / 1000))
+    : 0
+  await persistStageAttempt({
+    chapter: currentChapterId.value,
+    levelKey: 'customsP',
+    totalCount: stats?.total || committedAnswers.length,
+    correctCount: stats?.correct || committedAnswers.filter((a) => a.isCorrect).length,
+    accuracy: stats?.accuracy || 0,
+    durationSeconds,
+    itemResults: committedAnswers.map((a) => ({
+      questionId: a.question?.id || a.question?._id || undefined,
+      isCorrect: typeof a.isCorrect === 'boolean' ? a.isCorrect : undefined,
+      selectedAnswer: a.selectedAnswer ? String(a.selectedAnswer) : '',
+      correctAnswer: a.correctAnswer ? String(a.correctAnswer) : ''
+    }))
+  })
+
   showAIQuestionComplete.value = true
   await completeLevel('customsP')
 }
@@ -1395,6 +1496,20 @@ const handleAIChatComplete = async (stats) => {
       wordsCount: completedTasks,
       accuracy: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 100
     })
+
+    const durationSeconds = aiChatStartTime.value
+      ? Math.max(0, Math.round((Date.now() - new Date(aiChatStartTime.value).getTime()) / 1000))
+      : 0
+    await persistStageAttempt({
+      chapter: currentChapterId.value,
+      levelKey: 'coverP',
+      totalCount: totalTasks,
+      correctCount: completedTasks,
+      accuracy: totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 100,
+      durationSeconds,
+      relatedSessionId: stats.sessionId || ''
+    })
+
     const saved = await completeLevel('coverP')
     if (saved) {
       showAIChatComplete.value = true

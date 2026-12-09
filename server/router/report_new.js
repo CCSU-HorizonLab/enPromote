@@ -12,7 +12,9 @@ const EMPTY_MODULE_STUDY_TIME = {
   vocabulary: 0,
   listening: 0,
   spelling: 0,
-  aiPractice: 0
+  aiPractice: 0,
+  oral: 0,
+  avgRoleplay: 0
 };
 
 const EMPTY_WORDS_LEARNED = {
@@ -24,7 +26,10 @@ const EMPTY_PRACTICE_STATS = {
   vocabularyRecognitionAccuracy: 0,
   spellingAccuracy: 0,
   listeningCompletion: 0,
-  aiPracticeCount: 0
+  aiPracticeCount: 0,
+  oralAvgScore: 0,
+  oralPracticeCount: 0,
+  avgSessionCount: 0
 };
 
 const roundNumber = (value, precision = 2) => {
@@ -37,7 +42,7 @@ const normalizeStudyModule = (module) => {
   return module;
 };
 
-const ALLOWED_STUDY_MODULES = new Set(['vocabulary', 'listening', 'spelling', 'aiPractice']);
+const ALLOWED_STUDY_MODULES = new Set(['vocabulary', 'listening', 'spelling', 'aiPractice', 'oral', 'avgRoleplay']);
 const MIN_STUDY_MINUTES = 0.1;
 const MAX_STUDY_MINUTES = 180;
 
@@ -113,7 +118,9 @@ const normalizeModuleStudyTime = (moduleStudyTime = {}) => ({
   vocabulary: roundNumber(moduleStudyTime.vocabulary),
   listening: roundNumber(moduleStudyTime.listening),
   spelling: roundNumber(moduleStudyTime.spelling),
-  aiPractice: roundNumber(moduleStudyTime.aiPractice)
+  aiPractice: roundNumber(moduleStudyTime.aiPractice),
+  oral: roundNumber(moduleStudyTime.oral),
+  avgRoleplay: roundNumber(moduleStudyTime.avgRoleplay)
 });
 
 const normalizeWordsLearned = (wordsLearned = {}) => ({
@@ -153,7 +160,10 @@ const buildDailyReport = async ({ userId, user, record, queryDate }) => {
       vocabularyRecognitionAccuracy: weightedAccuracy(sessions, 'vocabulary'),
       spellingAccuracy: roundNumber(recordObject?.practiceStats?.spellingAccuracy),
       listeningCompletion: roundNumber(recordObject?.practiceStats?.listeningCompletion),
-      aiPracticeCount: Math.max(0, Math.round(Number(recordObject?.practiceStats?.aiPracticeCount) || 0))
+      aiPracticeCount: Math.max(0, Math.round(Number(recordObject?.practiceStats?.aiPracticeCount) || 0)),
+      oralAvgScore: roundNumber(recordObject?.practiceStats?.oralAvgScore),
+      oralPracticeCount: Math.max(0, Math.round(Number(recordObject?.practiceStats?.oralPracticeCount) || 0)),
+      avgSessionCount: Math.max(0, Math.round(Number(recordObject?.practiceStats?.avgSessionCount) || 0))
     },
     achievements: {
       continuousDays: user.checkIn?.continuousCheckInDays || user.streakDays || 0,

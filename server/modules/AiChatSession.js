@@ -80,6 +80,10 @@ const aiChatSessionSchema = new mongoose.Schema({
         minTurns: Number
     },
     usedWords: [String], // 整个会话中使用的所有单词
+    aiModelId: {
+        type: String,
+        default: ''
+    },
     messages: [{
         role: {
             type: String,

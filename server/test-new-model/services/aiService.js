@@ -97,6 +97,9 @@ ${twistPromptBlock}[Instructions]:
     schema
   });
 
+  if (res.object && typeof res.object === 'object') {
+    Object.defineProperty(res.object, '_aiModelId', { value: res.modelId || '', enumerable: false });
+  }
   return res.object;
 }
 
@@ -147,6 +150,9 @@ ${settlement.title}: ${settlement.storyText}
     schema
   });
 
+  if (res.object && typeof res.object === 'object') {
+    Object.defineProperty(res.object, '_aiModelId', { value: res.modelId || '', enumerable: false });
+  }
   return res.object;
 }
 

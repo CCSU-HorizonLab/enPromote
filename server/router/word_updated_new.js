@@ -196,7 +196,16 @@ async function processSingleWordReview(userid, item = {}, defaults = {}) {
   const submittedWord = typeof word === 'string' ? word.trim() : '';
   const submittedWordId = typeof wordId === 'string' ? wordId.trim() : wordId;
   const requestedChapter = (sence || chapter) ? String(sence || chapter).trim().toUpperCase() : '';
-  const validSource = ['vocabulary', 'story', 'avg_boss'].includes(source) ? source : 'vocabulary';
+  const ALLOWED_WORD_SOURCES = new Set([
+    'vocabulary',
+    'spelling',
+    'listening',
+    'oral',
+    'ai-speaking',
+    'story',
+    'avg_boss'
+  ]);
+  const validSource = ALLOWED_WORD_SOURCES.has(source) ? source : 'vocabulary';
 
   if (typeof isCorrect !== 'boolean' && newStatus) {
     isCorrect = ['know', 'mastered', 'learning'].includes(newStatus);

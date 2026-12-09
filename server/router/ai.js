@@ -1,6 +1,8 @@
 const express = require("express")
+const mongoose = require("mongoose");
 const router = express.Router();
 const Conver = require('../modules/aiConversation')
+const OralPracticeRecord = require('../modules/OralPracticeRecord');
 const UserWord = require('../modules/UserWord');
 const Word = require('../modules/Word');
 const { generateAiText, streamAiText } = require('../services/aiGateway');
@@ -98,20 +100,33 @@ router.post('/aiChat', async (req, res) => {
         }
         console.log('word_list:', word_list);
         console.log('character:', character);
-        // 正确使用await查询数据库
-        let conversation = await Conver.findOne({ userid: userid });
+        // 查找当前进行中的自由对话；归档历史会话保留在库中
+        let conversation = await Conver.findOne({
+            userid: userid,
+            status: { $ne: 'archived' }
+        }).sort({ updatedAt: -1 });
 
-        // 当第一次或没有找到对话记录时
+        // 当第一次或没有找到进行中对话记录时创建新会话
         if (!conversation) {
             conversation = new Conver({
                 userid: userid,
+                sessionId: `free_${userid}_${Date.now()}`,
+                title: 'AI 自由口语对话',
+                character: req.body.character || 'teacher',
+                scene: nature || 'gentle',
+                useEnglish: Boolean(useEnglish),
+                engilsh: Boolean(useEnglish),
+                status: 'active',
                 message: []
             });
+            await conversation.save();
+        } else if (!conversation.sessionId) {
+            conversation.sessionId = `free_${userid}_${Date.now()}`;
             await conversation.save();
         }
 
         // 正确处理async函数调用
-        const result = await aiChat(newMsg, character, conversation.message, userid, res, word_list, useEnglish);
+        const result = await aiChat(newMsg, character, conversation.message, userid, res, word_list, useEnglish, conversation.sessionId);
 
 
     } catch (err) {
@@ -125,20 +140,31 @@ router.post('/aiChat', async (req, res) => {
 router.get('/history_messages', async (req, res) => {
     try {
         const userid = req.session.userid;
-        const conversation = await Conver.findOne({ userid: userid });
+        if (!userid) {
+            return res.status(401).json({ code: 401, message: '请先登录' });
+        }
+
+        const { sessionId } = req.query || {};
+        const query = sessionId
+            ? { userid: userid, sessionId: String(sessionId) }
+            : { userid: userid, status: { $ne: 'archived' } };
+        const conversation = await Conver.findOne(query).sort({ updatedAt: -1 });
         if (!conversation) {
             return res.json({
                 code: 200,
                 data: []
             });
         }
-        const messages = conversation.message.map(item => item.role === 'user' || ' assistant' ? ({
-            role: item.role,
-            content: item.content,
-            timestamp: item.timestamp
-        }) : null).filter(item => item !== null);
+        const messages = conversation.message
+            .filter(item => item && ['user', 'assistant'].includes(item.role))
+            .map(item => ({
+                role: item.role,
+                content: item.content,
+                timestamp: item.timestamp
+            }));
         res.json({
             code: 200,
+            sessionId: conversation.sessionId || '',
             data: messages
         });
 
@@ -154,17 +180,92 @@ router.get('/history_messages', async (req, res) => {
 router.post('/restartConversation', async (req, res) => {
     try {
         const userid = req.session.userid;
-        await Conver.deleteOne({ userid: userid });
+        if (!userid) {
+            return res.status(401).json({ code: 401, message: '请先登录' });
+        }
+        // 归档进行中的自由对话而非物理删除，保留历史聊天记录
+        await Conver.updateMany(
+            { userid: userid, status: { $ne: 'archived' } },
+            { $set: { status: 'archived', archivedAt: new Date() } }
+        );
         res.json({
             code: 200,
-            message: '会话已重置'
+            message: '会话已归档并重置'
         });
     } catch (err) {
         logger.error('AI聊天处理错误:', err);
-        // console.log(`ai重置会话错误${err}`);
+        res.status(500).json({ code: 500, message: '服务器内部错误' });
     }
-
 })
+
+// 查询自由 AI 对话的历史会话列表（包含进行中与已归档会话）
+router.get('/freeChatSessions', async (req, res) => {
+    try {
+        const userid = req.session?.userid;
+        if (!userid) {
+            return res.status(401).json({ code: 401, message: '请先登录' });
+        }
+
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+        const list = await Conver.find({ userid })
+            .sort({ updatedAt: -1, createTime: -1 })
+            .limit(limit)
+            .lean();
+
+        res.json({
+            code: 200,
+            data: {
+                sessions: list.map(conv => ({
+                    id: conv._id,
+                    sessionId: conv.sessionId || String(conv._id),
+                    title: conv.title || 'AI 自由对话',
+                    character: conv.character || 'general',
+                    scene: conv.scene || 'general',
+                    status: conv.status || 'active',
+                    useEnglish: Boolean(conv.useEnglish ?? conv.engilsh),
+                    aiModelId: conv.aiModelId || '',
+                    messageCount: Array.isArray(conv.message) ? conv.message.length : 0,
+                    lastMessage: Array.isArray(conv.message) && conv.message.length > 0
+                        ? String(conv.message[conv.message.length - 1].content || '').slice(0, 100)
+                        : '',
+                    createdAt: conv.createdAt || conv.createTime,
+                    updatedAt: conv.updatedAt || conv.createTime,
+                    archivedAt: conv.archivedAt || null
+                }))
+            }
+        });
+    } catch (err) {
+        logger.error('获取自由对话历史会话失败:', err);
+        res.status(500).json({ code: 500, message: '服务器内部错误' });
+    }
+});
+
+// 查询单次自由 AI 对话的完整消息明细
+router.get('/freeChatSessions/:sessionId', async (req, res) => {
+    try {
+        const userid = req.session?.userid;
+        if (!userid) {
+            return res.status(401).json({ code: 401, message: '请先登录' });
+        }
+
+        const { sessionId } = req.params;
+        const filter = mongoose.isValidObjectId(sessionId)
+            ? { userid, $or: [{ sessionId }, { _id: sessionId }] }
+            : { userid, sessionId };
+        const conv = await Conver.findOne(filter).lean();
+        if (!conv) {
+            return res.status(404).json({ code: 404, message: '会话不存在' });
+        }
+
+        res.json({
+            code: 200,
+            data: conv
+        });
+    } catch (err) {
+        logger.error('获取自由对话详情失败:', err);
+        res.status(500).json({ code: 500, message: '服务器内部错误' });
+    }
+});
 // 生成题目
 router.post('/ai_generate_question', async (req, res) => {
     try {
@@ -347,7 +448,8 @@ router.post('/oralCoachFeedback', async (req, res) => {
             evaluation,
             mode = 'free',
             useEnglish = false,
-            practiceWords = []
+            practiceWords = [],
+            recordId = ''
         } = req.body || {};
 
         if (!targetText || !evaluation) {
@@ -418,23 +520,46 @@ router.post('/oralCoachFeedback', async (req, res) => {
             };
         }
 
+        const feedbackPayload = {
+            feedback: String(parsed.feedback || ''),
+            nextAction: parsed.nextAction === 'retry' ? 'retry' : 'next',
+            retryText: String(parsed.retryText || weakWords[0]?.text || ''),
+            nextPrompt: String(parsed.nextPrompt || '继续口语练习'),
+            nextTargetText: String(parsed.nextTargetText || parsed.retryText || 'I can say this sentence more clearly.'),
+            aiModelId: completion.modelId || ''
+        };
+
+        if (recordId && mongoose.isValidObjectId(recordId)) {
+            try {
+                await OralPracticeRecord.findOneAndUpdate(
+                    { _id: recordId, userId: userid },
+                    {
+                        $set: {
+                            coachFeedback: {
+                                generated: true,
+                                useEnglish: Boolean(useEnglish),
+                                ...feedbackPayload,
+                                generatedAt: new Date()
+                            }
+                        }
+                    }
+                );
+            } catch (persistErr) {
+                logger.warn('回写口语教练反馈至 OralPracticeRecord 失败:', persistErr);
+            }
+        }
+
         res.json({
             code: 200,
             message: '生成成功',
-            data: {
-                feedback: String(parsed.feedback || ''),
-                nextAction: parsed.nextAction === 'retry' ? 'retry' : 'next',
-                retryText: String(parsed.retryText || weakWords[0]?.text || ''),
-                nextPrompt: String(parsed.nextPrompt || '继续口语练习'),
-                nextTargetText: String(parsed.nextTargetText || parsed.retryText || 'I can say this sentence more clearly.')
-            }
+            data: feedbackPayload
         });
     } catch (error) {
         logger.error('生成口语教练反馈失败:', error);
         res.json({ code: 500, message: '生成口语教练反馈失败' });
     }
 });
-async function aiChat(message, character, history, userid, res, word_list, useEn) {
+async function aiChat(message, character, history, userid, res, word_list, useEn, sessionId = '') {
     try {
         // 确保history是数组
         const historyArray = Array.isArray(history) ? history : [];
@@ -454,7 +579,7 @@ async function aiChat(message, character, history, userid, res, word_list, useEn
                             6.用户useEnglish为${useEn},如果为true,则必须使用英文对话,如果为false,除了improtantList中的单词必须使用中文对话
                             7. 违规惩罚：若违反单词限制，将自动终止对话`;
 
-        const { textStream } = await streamAiText({
+        const { textStream, modelId } = await streamAiText({
             system: systemPrompt,
             messages: [
                 // 保留最近7次问答记录
@@ -485,9 +610,9 @@ async function aiChat(message, character, history, userid, res, word_list, useEn
         // console.log(`\nAI回复完成: ${fullResult.substring(0, 100)}...`);
 
         // 将对话存入数据库
-        await saveConversation(userid, message, fullResult);
+        await saveConversation(userid, message, fullResult, sessionId, modelId);
         // 总结
-        await summarizeConversation(userid)
+        await summarizeConversation(userid, sessionId)
 
         return {
             reply: fullResult,
@@ -501,9 +626,12 @@ async function aiChat(message, character, history, userid, res, word_list, useEn
     }
 }
 // 保存对话到数据库
-async function saveConversation(userid, userMessage, aiReply) {
+async function saveConversation(userid, userMessage, aiReply, sessionId = '', aiModelId = '') {
     try {
-        const conversation = await Conver.findOne({ userid: userid });
+        const query = sessionId
+            ? { userid: userid, sessionId }
+            : { userid: userid, status: { $ne: 'archived' } };
+        const conversation = await Conver.findOne(query).sort({ updatedAt: -1 });
 
         if (conversation) {
             // 添加用户消息和AI回复
@@ -511,6 +639,12 @@ async function saveConversation(userid, userMessage, aiReply) {
                 { role: "user", content: userMessage, timestamp: new Date() },
                 { role: "assistant", content: aiReply, timestamp: new Date() }
             );
+            if (aiModelId) {
+                conversation.aiModelId = aiModelId;
+            }
+            if (conversation.title === 'AI 自由对话' && userMessage) {
+                conversation.title = String(userMessage).trim().slice(0, 30);
+            }
 
             // 限制历史记录长度，避免过长超25次问答就要删掉前20次
             if (conversation.message.length > 50) {
@@ -525,12 +659,15 @@ async function saveConversation(userid, userMessage, aiReply) {
     }
 }
 // 当会话过长做摘要
-async function summarizeConversation(userid) {
+async function summarizeConversation(userid, sessionId = '') {
     try {
-        const conversation = await Conver.findOne({ userid: userid });
+        const query = sessionId
+            ? { userid: userid, sessionId }
+            : { userid: userid, status: { $ne: 'archived' } };
+        const conversation = await Conver.findOne(query).sort({ updatedAt: -1 });
         // console.log(`conver:${conversation}`)
         // 只摘每问答7次
-        if (conversation.message.length % 14 == 0) {
+        if (conversation && conversation.message.length > 0 && conversation.message.length % 14 == 0) {
             const completion = await generateAiText({
                 system: "请对下述对话做一个简单的摘要,保留关键信息",
                 prompt: conversation.message.slice(-14).map(item => item.content).join('\n')
@@ -717,7 +854,7 @@ router.post('/taskChat', async (req, res) => {
         const systemPrompt = buildTaskSystemPrompt(sceneConfig, session, currentTask);
 
         // 调用AI
-        const { textStream } = await streamAiText({
+        const { textStream, modelId } = await streamAiText({
             system: systemPrompt,
             messages: session.messages
                 .slice(-10)
@@ -727,6 +864,10 @@ router.post('/taskChat', async (req, res) => {
                     content: msg.content
                 }))
         });
+
+        if (modelId) {
+            session.aiModelId = modelId;
+        }
 
         let fullResult = '';
         for await (const delta of textStream) {

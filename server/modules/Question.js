@@ -87,6 +87,12 @@ let questionSchema = new mongoose.Schema({
   // 解析
   explanation: String,
 
+  // 生成题目使用的 AI 模型标识
+  aiModelId: {
+    type: String,
+    default: ''
+  },
+
   // 相关单词
   relatedWords: [{
     wordId: String,

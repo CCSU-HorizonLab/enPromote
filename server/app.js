@@ -36,6 +36,7 @@ const settingsRouter = require('./router/settings');
 const chatRouter = require('./router/chat');
 const oralRouter = require('./router/oral');
 const userProgressRouter = require('./router/userProgress');
+const adventureRouter = require('./router/adventure');
 
 const app = express();
 
@@ -172,6 +173,7 @@ app.use('/api/friends', friendsRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/chat', chatRouter);
 app.use('/api/user', userProgressRouter);
+app.use('/api/adventure', adventureRouter);
 
 // 404处理
 app.use((req, res) => {

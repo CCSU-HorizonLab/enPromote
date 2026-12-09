@@ -48,14 +48,15 @@
 
 ### 2. 模块 A 基础训练复用接口
 
-- **词汇/拼写/听力**：`/api/word/getWordList`、`/api/word/getReviewWords`、`/api/word/submitReview`、`/api/word/updateWordProgress`、`/api/word/getWordAudio`
+- **词汇/拼写/听力**：`/api/word/getWordList`、`/api/word/getReviewWords`、`/api/word/submitReview`、`/api/word/submitBatchReview`、`/api/word/updateWordProgress`、`/api/word/getWordAudio`
+- **闯关记录与自评快照**：`POST /api/adventure/attempts`、`GET /api/adventure/attempts`、`GET /api/adventure/assessments/:chapter`（`AdventureAttempt` 替代纯 `localStorage`）
 - **AI 出题（第 4 关）**：`/api/question/generate`、`/api/question/submit`
 - **AI 任务对话（第 5 关）**：`/api/aiApi/startTaskChat`、`/api/aiApi/taskChat`、`/api/aiApi/endSession`
 - **时长与日报**：`/api/report/record`
 
 ### 3. 模块 B AVG 实战接口 (`/api/avg-test`)
 
-详见 [AVG 双引擎架构白皮书](./avg-dual-module-architecture.md)，核心接口包括 `GET /init`、`POST /chat`、`POST /transcribe`、`POST /tts`、`POST /resolve-check`、`POST /sync-words`、`POST /reveal-subtitle`、`POST /peek-clue`、`ALL /reset`。
+详见 [AVG 双引擎架构白皮书](./avg-dual-module-architecture.md)，核心接口包括 `GET /init`、`POST /chat`、`POST /transcribe`、`POST /tts`、`POST /resolve-check`、`POST /sync-words`、`POST /reveal-subtitle`、`POST /peek-clue`、`GET /history`、`GET /history/:id`、`ALL /reset`（已接入 `AvgRoleplaySession` 持久化）。
 
 ### 4. 历史遗留剧情接口（仅后端兼容保留）
 

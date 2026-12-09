@@ -12,7 +12,7 @@ const normalizeStudyModule = (module) => {
   return module;
 };
 
-const ALLOWED_MODULES = new Set(['vocabulary', 'listening', 'spelling', 'aiPractice']);
+const ALLOWED_MODULES = new Set(['vocabulary', 'listening', 'spelling', 'aiPractice', 'oral', 'avgRoleplay']);
 
 const getWeightedSessionAccuracy = (sessions, module) => {
   const moduleSessions = sessions.filter(s => s.module === module && typeof s.accuracy === 'number');
@@ -66,7 +66,9 @@ class StudyRecordService {
             vocabulary: 0,
             listening: 0,
             spelling: 0,
-            aiPractice: 0
+            aiPractice: 0,
+            oral: 0,
+            avgRoleplay: 0
           },
           wordsLearned: {
             newWords: 0,
@@ -75,7 +77,10 @@ class StudyRecordService {
           practiceStats: {
             spellingAccuracy: 0,
             listeningCompletion: 0,
-            aiPracticeCount: 0
+            aiPracticeCount: 0,
+            oralAvgScore: 0,
+            oralPracticeCount: 0,
+            avgSessionCount: 0
           },
           efficiency: {
             wordsPerMinute: 0,
@@ -89,7 +94,9 @@ class StudyRecordService {
       // 更新学习时长
       const studyTime = Math.max(0, roundNumber(data.studyTime));
       record.totalStudyTime += studyTime;
-      record.moduleStudyTime[normalizedModule] += studyTime;
+      if (!record.moduleStudyTime) record.moduleStudyTime = {};
+      record.moduleStudyTime[normalizedModule] = (record.moduleStudyTime[normalizedModule] || 0) + studyTime;
+      if (!record.practiceStats) record.practiceStats = {};
 
       // 更新单词学习统计
       if (data.newWords) {
@@ -121,7 +128,20 @@ class StudyRecordService {
         ];
         record.practiceStats.listeningCompletion = roundNumber(getWeightedSessionAccuracy(nextSessions, 'listening'));
       } else if (normalizedModule === 'aiPractice') {
-        record.practiceStats.aiPracticeCount += 1;
+        record.practiceStats.aiPracticeCount = (record.practiceStats.aiPracticeCount || 0) + 1;
+      } else if (normalizedModule === 'oral') {
+        const nextSessions = [
+          ...record.sessions,
+          {
+            module: normalizedModule,
+            wordsCount: data.wordsCount || 1,
+            accuracy: data.score ?? data.accuracy ?? 0
+          }
+        ];
+        record.practiceStats.oralPracticeCount = (record.practiceStats.oralPracticeCount || 0) + 1;
+        record.practiceStats.oralAvgScore = roundNumber(getWeightedSessionAccuracy(nextSessions, 'oral'));
+      } else if (normalizedModule === 'avgRoleplay') {
+        record.practiceStats.avgSessionCount = (record.practiceStats.avgSessionCount || 0) + 1;
       }
 
       // 记录学习会话
@@ -130,7 +150,8 @@ class StudyRecordService {
         endTime: data.endTime || new Date(),
         module: normalizedModule,
         wordsCount: data.wordsCount || 0,
-        accuracy: data.accuracy || 0
+        accuracy: data.accuracy || 0,
+        score: typeof data.score === 'number' ? data.score : (data.accuracy || 0)
       });
 
       // 计算效率指标

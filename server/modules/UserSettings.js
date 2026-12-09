@@ -40,6 +40,25 @@ const userSettingsSchema = new mongoose.Schema({
             default: true
         }
     },
+    learningPreferences: {
+        ttsEnabled: {
+            type: Boolean,
+            default: true
+        },
+        preferredAiCharacter: {
+            type: String,
+            default: 'gentle'
+        },
+        useEnglishCoach: {
+            type: Boolean,
+            default: false
+        },
+        defaultOralLevel: {
+            type: String,
+            enum: ['primary', 'junior', 'senior', 'college'],
+            default: 'senior'
+        }
+    },
     updateTime: {
         type: Date,
         default: Date.now
