@@ -19,9 +19,17 @@ function buildUniqueSessionKey(sessionGroupKey) {
   return `${sessionGroupKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function resolveScenarioAndNpc(options = {}) {
+  const requestedId = options.scenarioId;
+  const scenario = (requestedId && scenarioGraph[requestedId])
+    ? scenarioGraph[requestedId]
+    : scenarioGraph['scenario_hotel_01'];
+  const npcId = options.npcId || scenario.npcId || 'arthur';
+  return { scenario, npcId };
+}
+
 function createFreshSession(sessionGroupKey, requestedRunMode = null, options = {}) {
-  const scenarioId = options.scenarioId || 'scenario_hotel_01';
-  const scenario = scenarioGraph[scenarioId] || scenarioGraph['scenario_hotel_01'];
+  const { scenario, npcId } = resolveScenarioAndNpc(options);
   const runMode = requestedRunMode === 'ng_plus' ? 'ng_plus' : 'standard';
   return {
     userId: options.userId || null,
@@ -29,7 +37,7 @@ function createFreshSession(sessionGroupKey, requestedRunMode = null, options = 
     sessionKey: buildUniqueSessionKey(sessionGroupKey),
     chapter: String(options.chapter || 'A').toUpperCase(),
     scenarioId: scenario.scenarioId,
-    npcId: options.npcId || 'arthur',
+    npcId,
     runMode,
     activeTwist: runMode === 'ng_plus' ? selectRandomTwist(scenario) : null,
     twistAddressed: runMode !== 'ng_plus',
@@ -229,14 +237,24 @@ function selectRandomTwist(scenario) {
 }
 
 async function getOrCreateSession(sessionGroupKey = 'default', requestedRunMode = null, options = {}) {
-  const scenarioId = options.scenarioId || 'scenario_hotel_01';
-  const scenario = scenarioGraph[scenarioId] || scenarioGraph['scenario_hotel_01'];
+  const { scenario, npcId } = resolveScenarioAndNpc(options);
+  const normalizedRunMode = (requestedRunMode === 'standard' || requestedRunMode === 'ng_plus') ? requestedRunMode : null;
+  const resumeOnlyActive = options.resumeOnlyActive === true;
+
+  if (resumeOnlyActive && sessions.has(sessionGroupKey)) {
+    const cached = sessions.get(sessionGroupKey);
+    if (cached && cached.status !== 'active') {
+      // 已完结/已放弃的对局已持久化在历史记录中，重新进入舞台应开启新对局，不再回显旧结算页
+      sessions.delete(sessionGroupKey);
+    }
+  }
 
   if (!sessions.has(sessionGroupKey) && mongoose.connection.readyState === 1) {
     try {
+      const statusFilter = options.allowCompletedHydration ? { $ne: 'abandoned' } : 'active';
       const latestDoc = await AvgRoleplaySession.findOne({
         sessionGroupKey,
-        status: { $ne: 'abandoned' }
+        status: statusFilter
       }).sort({ createdAt: -1 });
       if (latestDoc) {
         sessions.set(sessionGroupKey, hydrateSessionFromDoc(latestDoc));
@@ -246,9 +264,7 @@ async function getOrCreateSession(sessionGroupKey = 'default', requestedRunMode 
     }
   }
 
-  if (!sessions.has(sessionGroupKey)) {
-    sessions.set(sessionGroupKey, createFreshSession(sessionGroupKey, requestedRunMode, options));
-  } else {
+  if (sessions.has(sessionGroupKey)) {
     const existing = sessions.get(sessionGroupKey);
     if (options.userId && !existing.userId) {
       existing.userId = options.userId;
@@ -256,22 +272,52 @@ async function getOrCreateSession(sessionGroupKey = 'default', requestedRunMode 
     if (options.chapter) {
       existing.chapter = String(options.chapter).toUpperCase();
     }
-    if (
-      requestedRunMode &&
-      (requestedRunMode === 'standard' || requestedRunMode === 'ng_plus') &&
-      existing.round === 0 &&
-      existing.history.length === 0 &&
-      existing.runMode !== requestedRunMode
-    ) {
-      existing.runMode = requestedRunMode;
-      existing.activeTwist = requestedRunMode === 'ng_plus' ? selectRandomTwist(scenario) : null;
-      existing.twistAddressed = requestedRunMode !== 'ng_plus';
+
+    const modeMismatch = Boolean(normalizedRunMode && existing.runMode !== normalizedRunMode);
+    const scenarioMismatch = Boolean(
+      options.scenarioId &&
+      scenarioGraph[options.scenarioId] &&
+      existing.scenarioId !== scenario.scenarioId
+    );
+
+    if (resumeOnlyActive && existing.status === 'active' && (modeMismatch || scenarioMismatch)) {
+      if (existing.round === 0 && existing.history.length === 0) {
+        if (normalizedRunMode) {
+          existing.runMode = normalizedRunMode;
+          existing.activeTwist = normalizedRunMode === 'ng_plus' ? selectRandomTwist(scenario) : null;
+          existing.twistAddressed = normalizedRunMode !== 'ng_plus';
+        }
+        if (scenarioMismatch) {
+          existing.scenarioId = scenario.scenarioId;
+          existing.npcId = npcId;
+          existing.activeTwist = existing.runMode === 'ng_plus' ? selectRandomTwist(scenario) : null;
+        }
+        existing.subtitleRevealedCount = 0;
+        existing.revealedIndices = [];
+        existing.cluePeekCount = 0;
+        existing.peekedClueKeys = [];
+      } else {
+        // 进行中的旧对局与用户显式点击进入的新模式/新场景不一致时，归档旧局并开启新局
+        existing.status = 'abandoned';
+        existing.completedAt = new Date();
+        await persistAvgSession(existing);
+        sessions.delete(sessionGroupKey);
+      }
+    } else if (!resumeOnlyActive && normalizedRunMode && existing.round === 0 && existing.history.length === 0 && existing.runMode !== normalizedRunMode) {
+      existing.runMode = normalizedRunMode;
+      existing.activeTwist = normalizedRunMode === 'ng_plus' ? selectRandomTwist(scenario) : null;
+      existing.twistAddressed = normalizedRunMode !== 'ng_plus';
       existing.subtitleRevealedCount = 0;
       existing.revealedIndices = [];
       existing.cluePeekCount = 0;
       existing.peekedClueKeys = [];
     }
   }
+
+  if (!sessions.has(sessionGroupKey)) {
+    sessions.set(sessionGroupKey, createFreshSession(sessionGroupKey, normalizedRunMode, { ...options, scenarioId: scenario.scenarioId, npcId }));
+  }
+
   return sessions.get(sessionGroupKey);
 }
 
@@ -408,9 +454,12 @@ router.get('/init', async (req, res) => {
     const sessionId = resolveSessionId(req, req.query.sessionId);
     const requestedRunMode = req.query.runMode || null;
     const chapter = String(req.query.chapter || 'A').toUpperCase();
+    const scenarioId = req.query.scenarioId ? String(req.query.scenarioId) : undefined;
     const session = await getOrCreateSession(sessionId, requestedRunMode, {
       userId: req.session?.userid || null,
-      chapter
+      chapter,
+      scenarioId,
+      resumeOnlyActive: true
     });
     const scenario = scenarioGraph[session.scenarioId];
     const npc = npcProfiles[session.npcId];
@@ -429,6 +478,7 @@ router.get('/init', async (req, res) => {
       success: true,
       data: {
         isLoggedIn: Boolean(req.session?.userid),
+        sessionKey: session.sessionKey,
         scenarioId: scenario.scenarioId,
         title: scenario.title,
         sceneVisual: scenario.sceneVisual,
@@ -519,7 +569,8 @@ router.post('/chat', async (req, res) => {
 
     const session = await getOrCreateSession(sessionId, null, {
       userId: req.session?.userid || null,
-      chapter
+      chapter,
+      allowCompletedHydration: true
     });
     if (usedFullScaffold === true) {
       session.usedFullScaffold = true;
@@ -656,6 +707,7 @@ router.post('/chat', async (req, res) => {
     res.json({
       success: true,
       data: {
+        sessionKey: session.sessionKey,
         transcription: isVoiceInput ? userMessage : null,
         isVoiceInput,
         npcReply: aiResult.npcReply,
@@ -753,7 +805,8 @@ router.post('/resolve-check', async (req, res) => {
     const sessionId = resolveSessionId(req, rawSessionId);
     const session = await getOrCreateSession(sessionId, null, {
       userId: req.session?.userid || null,
-      chapter
+      chapter,
+      allowCompletedHydration: true
     });
 
     if (session.status === 'completed' && session.settlement) {
@@ -767,6 +820,7 @@ router.post('/resolve-check', async (req, res) => {
       return res.json({
         success: true,
         data: {
+          sessionKey: session.sessionKey,
           settlement: session.settlement,
           alreadyCompleted: true
         }
@@ -789,6 +843,7 @@ router.post('/resolve-check', async (req, res) => {
     res.json({
       success: true,
       data: {
+        sessionKey: session.sessionKey,
         settlement: fullSettlement
       }
     });
@@ -804,7 +859,7 @@ router.post('/resolve-check', async (req, res) => {
  */
 router.post('/sync-words', async (req, res) => {
   try {
-    const { sessionId: rawSessionId = 'default', chapter = 'A', words = [], takeaway = '' } = req.body || {};
+    const { sessionId: rawSessionId = 'default', sessionKey: explicitSessionKey = '', chapter = 'A', words = [], takeaway = '' } = req.body || {};
     const userId = req.session?.userid;
 
     if (!userId) {
@@ -821,11 +876,28 @@ router.post('/sync-words', async (req, res) => {
     }
 
     const sessionId = resolveSessionId(req, rawSessionId);
-    const session = await getOrCreateSession(sessionId, null, {
-      userId: req.session?.userid || null,
-      chapter
-    });
+    let session = null;
 
+    if (explicitSessionKey) {
+      const cached = sessions.get(sessionId);
+      if (cached && cached.sessionKey === explicitSessionKey) {
+        session = cached;
+      } else if (mongoose.connection.readyState === 1) {
+        const doc = await AvgRoleplaySession.findOne({ sessionKey: explicitSessionKey, userId });
+        if (doc) {
+          session = hydrateSessionFromDoc(doc);
+        }
+      }
+    }
+
+    if (!session) {
+      session = await getOrCreateSession(sessionId, null, {
+        userId: req.session?.userid || null,
+        chapter
+      });
+    }
+
+    const effectiveChapter = String(session?.chapter || chapter || 'A').toUpperCase();
     const candidateWords = [...(Array.isArray(words) ? words : [])];
     const effectiveTakeaway = takeaway || session?.settlement?.oneKeyTakeaway?.nativeSentence || session?.settlement?.oneKeyTakeaway?.english || '';
 
@@ -840,7 +912,7 @@ router.post('/sync-words', async (req, res) => {
       });
     }
 
-    const bankKeywords = (getSceneWordBank(chapter) || []).map(item => item.word.toLowerCase());
+    const bankKeywords = (getSceneWordBank(effectiveChapter) || []).map(item => item.word.toLowerCase());
     bankKeywords.forEach(kw => {
       if (rawTokens.includes(kw)) {
         candidateWords.push(kw);
@@ -850,14 +922,19 @@ router.post('/sync-words', async (req, res) => {
     const syncedWords = await syncUserWordsForScene({
       userId,
       words: candidateWords,
-      chapter,
+      chapter: effectiveChapter,
       source: 'avg_boss',
       dueNow: true
     });
 
     if (session) {
-      session.syncedWords = Array.from(new Set([...(session.syncedWords || []), ...syncedWords.map(w => w.word || w)]));
+      const nextSynced = Array.from(new Set([...(session.syncedWords || []), ...syncedWords.map(w => w.word || w)]));
+      session.syncedWords = nextSynced;
       await persistAvgSession(session);
+      const cached = sessions.get(sessionId);
+      if (cached && cached.sessionKey === session.sessionKey) {
+        cached.syncedWords = nextSynced;
+      }
     }
 
     res.json({
@@ -865,7 +942,7 @@ router.post('/sync-words', async (req, res) => {
       data: {
         loggedIn: true,
         requiresLogin: false,
-        chapter: String(chapter || 'A').toUpperCase(),
+        chapter: effectiveChapter,
         syncedCount: syncedWords.length,
         syncedWords,
         message: `已将 ${syncedWords.length} 个本局核心词汇同步至【模块 A：复习计划】！`
@@ -951,26 +1028,46 @@ router.get('/history', async (req, res) => {
 
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-    const filter = { userId };
+    const baseUserScope = {
+      userId,
+      $or: [{ round: { $gt: 0 } }, { status: 'completed' }]
+    };
+    const filter = { ...baseUserScope };
     if (req.query.chapter) {
       filter.chapter = String(req.query.chapter).trim().toUpperCase();
     }
     if (req.query.status && ['active', 'completed', 'abandoned'].includes(req.query.status)) {
       filter.status = req.query.status;
     }
+    if (req.query.runMode && ['standard', 'ng_plus'].includes(req.query.runMode)) {
+      filter.runMode = req.query.runMode;
+    }
 
-    const [items, total, completedDocs] = await Promise.all([
+    const [items, total, allRunsCount, completedDocs] = await Promise.all([
       AvgRoleplaySession.find(filter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
-        .select('sessionKey chapter scenarioId npcId runMode status round allWeaponsHit factsVerified settlement syncedWords aiModelId startedAt completedAt createdAt')
+        .select('sessionKey chapter scenarioId npcId runMode status round activeTwist usedCardsMode usedFullScaffold cluePeekCount subtitleRevealedCount allWeaponsHit factsVerified settlement syncedWords aiModelId startedAt completedAt createdAt')
         .lean(),
       AvgRoleplaySession.countDocuments(filter),
+      AvgRoleplaySession.countDocuments(baseUserScope),
       AvgRoleplaySession.find({ userId, status: 'completed' })
         .select('settlement.finalScore settlement.stars settlement.prestigeTier')
         .lean()
     ]);
+
+    const enrichedItems = items.map(item => {
+      const scenario = scenarioGraph[item.scenarioId] || scenarioGraph['scenario_hotel_01'];
+      const npc = npcProfiles[item.npcId] || npcProfiles['arthur'];
+      return {
+        ...item,
+        scenarioTitle: scenario?.title || '午夜入住：消失的预订单',
+        sceneName: scenario?.sceneVisual?.sceneName || '',
+        npcName: npc?.name || 'Arthur Pendelton',
+        npcTitle: npc?.title || ''
+      };
+    });
 
     const bestScore = completedDocs.reduce((m, d) => Math.max(m, d.settlement?.finalScore || 0), 0);
     const bestStars = completedDocs.reduce((m, d) => Math.max(m, d.settlement?.stars || 0), 0);
@@ -979,9 +1076,9 @@ router.get('/history', async (req, res) => {
     res.json({
       success: true,
       data: {
-        sessions: items,
+        sessions: enrichedItems,
         stats: {
-          totalRuns: total,
+          totalRuns: allRunsCount,
           completedRuns: completedDocs.length,
           bestScore,
           bestStars,
@@ -1020,9 +1117,27 @@ router.get('/history/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: '角色扮演记录不存在' });
     }
 
+    const scenario = scenarioGraph[sessionDoc.scenarioId] || scenarioGraph['scenario_hotel_01'];
+    const npc = npcProfiles[sessionDoc.npcId] || npcProfiles['arthur'];
+    const twistId = sessionDoc.activeTwist?.twistId;
+    const twistObj = twistId
+      ? (scenario?.ngPlusTwists || []).find(t => t.twistId === twistId)
+      : null;
+    const openingLine = (sessionDoc.runMode === 'ng_plus' && twistObj?.openingLine)
+      ? twistObj.openingLine
+      : (scenario?.openingLine || '');
+
     res.json({
       success: true,
-      data: sessionDoc
+      data: {
+        ...sessionDoc,
+        scenarioTitle: scenario?.title || '午夜入住：消失的预订单',
+        sceneName: scenario?.sceneVisual?.sceneName || '',
+        npcName: npc?.name || 'Arthur Pendelton',
+        npcTitle: npc?.title || '',
+        ttsVoice: npc?.ttsVoice || 'Charon',
+        openingLine
+      }
     });
   } catch (error) {
     console.error('[AVG History Detail Error]:', error);
@@ -1040,6 +1155,9 @@ router.all('/reset', async (req, res) => {
     const sessionGroupKey = resolveSessionId(req, rawSessionId);
     const runMode = req.body?.runMode || req.query?.runMode || null;
     const chapter = String(req.body?.chapter || req.query?.chapter || 'A').toUpperCase();
+    const scenarioId = (req.body?.scenarioId || req.query?.scenarioId)
+      ? String(req.body?.scenarioId || req.query?.scenarioId)
+      : undefined;
 
     const cached = sessions.get(sessionGroupKey);
     if (cached && cached.status === 'active' && (cached.round > 0 || cached.history?.length > 0)) {
@@ -1060,7 +1178,8 @@ router.all('/reset', async (req, res) => {
     if (runMode) {
       await getOrCreateSession(sessionGroupKey, runMode, {
         userId: req.session?.userid || null,
-        chapter
+        chapter,
+        scenarioId
       });
     }
     res.json({ success: true, message: 'Session reset successfully', runMode: runMode || 'standard' });

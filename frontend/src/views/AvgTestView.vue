@@ -59,6 +59,10 @@
             📁 情报
           </button>
 
+          <button class="icon-pill-btn" @click="showRoleplayArchiveModal = true" title="查看角色扮演历史对局与回放">
+            📜 往期战绩
+          </button>
+
           <button class="icon-pill-btn" @click="resetSession" :disabled="loading" title="重开本局">
             🔄 重开
           </button>
@@ -115,8 +119,8 @@
                       <span v-else>🔊 朗读</span>
                     </button>
 
-                    <button class="dlg-pill-btn" @click="showHistoryDrawer = true" title="查看完整对白历史">
-                      📜 记录 ({{ messages.length }})
+                    <button class="dlg-pill-btn" @click="showHistoryDrawer = true" title="查看本局完整对白">
+                      💬 本局对白 ({{ messages.length }})
                     </button>
                   </div>
                 </div>
@@ -170,11 +174,11 @@
                     <span class="echo-content">“{{ latestUserMessage.content }}”</span>
                   </div>
                   <div v-if="latestUserMessage.evaluation" class="echo-eval-pills">
-                    <span v-if="latestUserMessage.evaluation.stanceIdentified" class="eval-chip ok">
-                      ⚡ {{ latestUserMessage.evaluation.stanceIdentified }}
+                    <span v-if="latestUserMessage.evaluation.dynamicTag || latestUserMessage.evaluation.stanceIdentified" class="eval-chip ok">
+                      ⚡ {{ latestUserMessage.evaluation.dynamicTag || latestUserMessage.evaluation.stanceIdentified }}
                     </span>
-                    <span v-if="latestUserMessage.evaluation.politenessScore" class="eval-chip tone">
-                      🎩 礼貌 {{ latestUserMessage.evaluation.politenessScore }}/30
+                    <span v-if="typeof (latestUserMessage.evaluation.toneScore ?? latestUserMessage.evaluation.politenessScore) === 'number'" class="eval-chip tone">
+                      🎩 礼貌 {{ latestUserMessage.evaluation.toneScore ?? latestUserMessage.evaluation.politenessScore }}/30
                     </span>
                     <span v-if="latestUserMessage.evaluation.pacingPenalty" class="eval-chip warn">
                       ⚠️ 操之过急 -{{ latestUserMessage.evaluation.pacingPenalty }}
@@ -336,6 +340,9 @@
           <div class="csb-actions">
             <button v-if="settlementData" class="btn-view-receipt" @click="showReceiptOverlay = true">
               🧾 查看结案账单
+            </button>
+            <button class="btn-view-receipt" @click="showRoleplayArchiveModal = true">
+              📜 往期战绩
             </button>
             <button class="btn-restart-primary" @click="resetSession">🔄 重新演练本场景</button>
           </div>
@@ -551,11 +558,11 @@
             </div>
             <p class="hdc-text">“{{ m.content }}”</p>
             <div v-if="m.evaluation" class="hdc-eval-strip">
-              <span v-if="m.evaluation.stanceIdentified" class="eval-chip ok">
-                ⚡ {{ m.evaluation.stanceIdentified }}
+              <span v-if="m.evaluation.dynamicTag || m.evaluation.stanceIdentified" class="eval-chip ok">
+                ⚡ {{ m.evaluation.dynamicTag || m.evaluation.stanceIdentified }}
               </span>
-              <span v-if="m.evaluation.politenessScore" class="eval-chip tone">
-                🎩 礼貌 {{ m.evaluation.politenessScore }}/30
+              <span v-if="typeof (m.evaluation.toneScore ?? m.evaluation.politenessScore) === 'number'" class="eval-chip tone">
+                🎩 礼貌 {{ m.evaluation.toneScore ?? m.evaluation.politenessScore }}/30
               </span>
               <span v-if="m.evaluation.pacingPenalty" class="eval-chip warn">
                 ⚠️ 操之过急 -{{ m.evaluation.pacingPenalty }}
@@ -657,6 +664,15 @@
         </div>
       </div>
     </div>
+
+    <!-- 角色扮演往期历史与对白回放弹窗 -->
+    <AvgRoleplayHistoryModal
+      :visible="showRoleplayArchiveModal"
+      :is-logged-in="Boolean(scenarioData?.isLoggedIn)"
+      :chapter="activeChapter"
+      @close="showRoleplayArchiveModal = false"
+      @go-to-login="showRoleplayArchiveModal = false; router.push('/login')"
+    />
   </div>
 </template>
 
@@ -665,6 +681,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import NpcAvatarStage from '@/components/avg/NpcAvatarStage.vue';
 import SceneBackdrop from '@/components/avg/SceneBackdrop.vue';
+import AvgRoleplayHistoryModal from '@/components/avg/AvgRoleplayHistoryModal.vue';
 import { getUserSettings, updateUserSettings } from '@/api/settings';
 
 const route = useRoute();
@@ -687,6 +704,8 @@ function goBackToModuleA() {
 }
 
 const showReceiptOverlay = ref(true);
+const showRoleplayArchiveModal = ref(false);
+const currentSessionKey = ref('');
 
 const scenarioData = ref<any>(null);
 const currentRound = ref(0);
@@ -1163,6 +1182,9 @@ async function sendVoiceMessage(audioBase64: string, mimeType: string) {
     const json = await res.json();
 
     if (json.success && json.data) {
+      if (json.data.sessionKey) {
+        currentSessionKey.value = json.data.sessionKey;
+      }
       const userTranscript = json.data.transcription || 'Spoken English Input';
       messages.value[tempMsgIndex].content = userTranscript;
       messages.value[tempMsgIndex].evaluation = json.data.evaluation;
@@ -1424,6 +1446,7 @@ async function handleSyncDeck() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        sessionKey: currentSessionKey.value,
         chapter: activeChapter.value,
         takeaway: settlementData.value?.oneKeyTakeaway?.nativeSentence || ''
       })
@@ -1462,11 +1485,19 @@ async function handleSyncDeck() {
 async function loadInitData(targetMode?: 'standard' | 'ng_plus') {
   loading.value = true;
   try {
-    const modeQuery = targetMode ? `?runMode=${targetMode}` : '';
-    const res = await fetch(`/api/avg-test/init${modeQuery}`);
+    const query = new URLSearchParams();
+    query.set('chapter', activeChapter.value);
+    if (route.query.scenarioId) {
+      query.set('scenarioId', String(route.query.scenarioId));
+    }
+    if (targetMode) {
+      query.set('runMode', targetMode);
+    }
+    const res = await fetch(`/api/avg-test/init?${query.toString()}`);
     const json = await res.json();
     if (json.success && json.data) {
       scenarioData.value = json.data;
+      currentSessionKey.value = json.data.sessionKey || '';
       runMode.value = json.data.runMode === 'ng_plus' ? 'ng_plus' : 'standard';
       activeTwist.value = json.data.activeTwist || null;
       twistAddressed.value = json.data.twistAddressed !== false;
@@ -1481,13 +1512,19 @@ async function loadInitData(targetMode?: 'standard' | 'ng_plus') {
       factsVerified.value = json.data.factsVerified || [];
       weaponsHit.value = json.data.weaponsHit || [];
       isCompleted.value = json.data.status === 'completed';
-      settlementData.value = json.data.settlement;
-      if (json.data.history && json.data.history.length > 0) {
-        messages.value = json.data.history;
+      settlementData.value = json.data.settlement || null;
+      messages.value = Array.isArray(json.data.history) ? json.data.history : [];
+      if (!isCompleted.value) {
+        isSynced.value = false;
+        syncFeedback.value = null;
+        showBreakdownDetails.value = false;
+        showHistoryDrawer.value = false;
       }
-      ngCallStarted.value = runMode.value !== 'ng_plus' || currentRound.value > 0 || (json.data.history?.length || 0) > 0 || isCompleted.value;
-      if (runMode.value === 'ng_plus' && currentRound.value === 0) {
-        inputMode.value = 'speak';
+      const lastNpcTurn = [...messages.value].reverse().find(m => m.role === 'assistant') as any;
+      currentEmotion.value = lastNpcTurn?.emotion || 'neutral';
+      ngCallStarted.value = runMode.value !== 'ng_plus' || currentRound.value > 0 || messages.value.length > 0 || isCompleted.value;
+      if (currentRound.value === 0) {
+        inputMode.value = runMode.value === 'ng_plus' ? 'speak' : 'cards';
       }
       if (json.data.isLoggedIn) {
         getUserSettings()
@@ -1542,6 +1579,9 @@ async function sendMessage() {
     const json = await res.json();
 
     if (json.success && json.data) {
+      if (json.data.sessionKey) {
+        currentSessionKey.value = json.data.sessionKey;
+      }
       currentRound.value = json.data.currentRound;
       liveScore.value = json.data.liveScore;
       currentEmotion.value = json.data.emotion;
@@ -1614,6 +1654,9 @@ async function resolveNegotiation() {
     const json = await res.json();
 
     if (json.success && json.data) {
+      if (json.data.sessionKey) {
+        currentSessionKey.value = json.data.sessionKey;
+      }
       settlementData.value = json.data.settlement;
       liveScore.value = json.data.settlement.finalScore;
       isCompleted.value = true;
@@ -1639,8 +1682,17 @@ async function resetSession(targetMode?: 'standard' | 'ng_plus') {
     await fetch('/api/avg-test/reset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId: 'default', runMode: nextMode })
+      body: JSON.stringify({
+        sessionId: 'default',
+        runMode: nextMode,
+        chapter: activeChapter.value,
+        scenarioId: route.query.scenarioId ? String(route.query.scenarioId) : undefined
+      })
     });
+    if (route.query.runMode !== nextMode) {
+      void router.replace({ query: { ...route.query, runMode: nextMode } }).catch(() => {});
+    }
+    currentSessionKey.value = '';
     userInput.value = '';
     selectedStance.value = null;
     selectedChunk.value = null;
@@ -1657,6 +1709,8 @@ async function resetSession(targetMode?: 'standard' | 'ng_plus') {
     isCompleted.value = false;
     isSynced.value = false;
     syncFeedback.value = null;
+    showBreakdownDetails.value = false;
+    showHistoryDrawer.value = false;
     usedFullScaffold.value = false;
     peekWeapon.value = null;
     actionToast.value = '';
@@ -1668,7 +1722,7 @@ async function resetSession(targetMode?: 'standard' | 'ng_plus') {
     }
     await loadInitData(nextMode);
     if (nextMode === 'ng_plus') {
-      showToast('📞 已接入午夜内线盲听模式！点击【🎧 点击接听并开始盲听】播放第 1 句！');
+      showToast('📞 已接入午夜内线盲听模式！点击【🎧 接听并播放第 1 句】开始挑战！');
     }
   } catch (err) {
     console.error('重置失败:', err);
@@ -1682,8 +1736,8 @@ onMounted(async () => {
     ? 'ng_plus'
     : (route.query.runMode === 'standard' ? 'standard' : undefined);
   await loadInitData(requestedMode);
-  if (requestedMode === 'ng_plus' && isCompleted.value && runMode.value !== 'ng_plus') {
-    await resetSession('ng_plus');
+  if (isCompleted.value) {
+    await resetSession(requestedMode || runMode.value);
   }
 });
 </script>

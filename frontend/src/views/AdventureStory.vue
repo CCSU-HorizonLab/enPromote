@@ -30,6 +30,10 @@
             <span>📞 二周目盲听挑战（拿黑金免修）</span>
           </button>
 
+          <button class="hero-ghost-btn" type="button" @click="scrollToHistory">
+            <span>📜 历史战绩{{ roleplayStats?.totalRuns ? ` (${roleplayStats.totalRuns})` : '' }}</span>
+          </button>
+
           <button class="hero-ghost-btn" type="button" @click="goToChapterSelection">
             <span>🗺️ 场景大厅</span>
           </button>
@@ -187,10 +191,36 @@
               >
                 🎧 二周目盲听试炼
               </button>
+              <button
+                class="boss-history-link-btn"
+                type="button"
+                @click="scrollToHistory"
+              >
+                📜 查看角色扮演历史记录{{ roleplayStats?.totalRuns ? ` (${roleplayStats.totalRuns})` : '' }}
+              </button>
             </div>
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- 2.5 角色扮演历史记录与战绩回放 -->
+    <section id="roleplay-history" ref="historySectionRef" class="roleplay-history-section learn-card">
+      <div class="section-heading-row history-heading-row">
+        <div>
+          <span class="learn-kicker">ROLEPLAY ARCHIVES</span>
+          <h2>📜 角色扮演历史记录与回放</h2>
+        </div>
+        <p class="section-heading-tip">
+          每次与 NPC 的实战交涉都会自动归档，点击任意对局卡片可回放完整英文对白、评分细目与破局金句。
+        </p>
+      </div>
+
+      <AvgRoleplayHistoryPanel
+        :is-logged-in="true"
+        @stats-loaded="roleplayStats = $event"
+        @go-to-login="router.push('/login')"
+      />
     </section>
 
     <!-- 3. 场景任务库档案矩阵 (Scenario Campaign Library) -->
@@ -328,6 +358,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getUserInfo, switchChapter } from '@/api/auth'
 import { getDailyStudyReport } from '@/api/report'
+import AvgRoleplayHistoryPanel from '@/components/avg/AvgRoleplayHistoryPanel.vue'
 import { toast } from '@/utils/toastService'
 
 const router = useRouter()
@@ -336,6 +367,8 @@ const router = useRouter()
 const userInfo = ref(null)
 const currentChapterId = ref('A')
 const dailyReport = ref(null)
+const historySectionRef = ref(null)
+const roleplayStats = ref(null)
 
 // 基础 5 关能力层级定义
 const levelSteps = [
@@ -507,7 +540,7 @@ const enterBossBattle = (chapterId = currentChapterId.value) => {
   const meta = CHAPTERS_META.find(c => c.id === chapterId) || CHAPTERS_META[0]
   router.push({
     path: '/avg-test',
-    query: { scenarioId: meta.scenarioId, chapter: chapterId, from: 'adventure-hub' }
+    query: { scenarioId: meta.scenarioId, chapter: chapterId, runMode: 'standard', from: 'adventure-hub' }
   })
 }
 
@@ -547,6 +580,10 @@ const goToChapterSelection = () => {
 
 const goToReviewReport = () => {
   router.push('/review-ai-chat')
+}
+
+const scrollToHistory = () => {
+  historySectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 // 数据加载
@@ -1101,6 +1138,37 @@ onMounted(() => {
 .boss-ng-btn {
   width: 100%;
   font-size: 13px;
+}
+
+.boss-history-link-btn {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 999px;
+  background: rgba(36, 49, 47, 0.05);
+  border: 1px dashed rgba(36, 49, 47, 0.22);
+  color: var(--learn-ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.boss-history-link-btn:hover {
+  background: var(--learn-green-soft);
+  border-color: var(--learn-primary);
+  color: var(--learn-primary-dark);
+}
+
+.roleplay-history-section {
+  padding: 28px 34px;
+  background: #ffffff;
+  border-radius: var(--learn-radius-lg);
+  border: 1px solid rgba(31, 138, 112, 0.16);
+  scroll-margin-top: 84px;
+}
+
+.history-heading-row {
+  margin-bottom: 18px;
 }
 
 /* ================= 3. 场景任务库档案矩阵 ================= */

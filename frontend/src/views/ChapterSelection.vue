@@ -22,9 +22,14 @@
         <span>下一步推荐</span>
         <strong>{{ recommendedText }}</strong>
       </div>
-      <button class="learn-button" type="button" @click="selectChapter(currentChapter)">
-        继续当前主线
-      </button>
+      <div class="strip-actions">
+        <button class="learn-button secondary" type="button" @click="showRoleplayHistoryModal = true">
+          📜 角色扮演历史
+        </button>
+        <button class="learn-button" type="button" @click="selectChapter(currentChapter)">
+          继续当前主线
+        </button>
+      </div>
     </section>
 
     <section class="recommend-section">
@@ -175,6 +180,13 @@
         <p>后续新增场景时，只要配置分类，就会自动出现在这里。</p>
       </div>
     </section>
+
+    <AvgRoleplayHistoryModal
+      :visible="showRoleplayHistoryModal"
+      :is-logged-in="true"
+      @close="showRoleplayHistoryModal = false"
+      @go-to-login="showRoleplayHistoryModal = false; router.push('/login')"
+    />
   </main>
 </template>
 
@@ -182,12 +194,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { switchChapter, getUserInfo } from '@/api/auth'
+import AvgRoleplayHistoryModal from '@/components/avg/AvgRoleplayHistoryModal.vue'
 import { toast } from '@/utils/toastService'
 
 const router = useRouter()
 const userInfo = ref(null)
 const currentChapter = ref('A')
 const selectedCategory = ref('all')
+const showRoleplayHistoryModal = ref(false)
 
 const levelSteps = [
   { key: 'wordP', name: '词汇学习', description: '认识场景核心词' },
@@ -335,13 +349,13 @@ const goToStory = (chapterId = 'A') => {
   if (chapterId === 'A') {
     router.push({
       path: '/avg-test',
-      query: { scenarioId: 'scenario_hotel_01', chapter: 'A', from: 'chapters' }
+      query: { scenarioId: 'scenario_hotel_01', chapter: 'A', runMode: 'standard', from: 'chapters' }
     })
     return
   }
   router.push({
     path: '/avg-test',
-    query: { scenarioId: `scenario_${chapterId.toLowerCase()}_01`, chapter: chapterId, from: 'chapters' }
+    query: { scenarioId: `scenario_${chapterId.toLowerCase()}_01`, chapter: chapterId, runMode: 'standard', from: 'chapters' }
   })
 }
 
@@ -445,6 +459,13 @@ onMounted(fetchUserInfo)
   display: block;
   margin-top: 2px;
   font-size: 20px;
+}
+
+.strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .recommend-section,

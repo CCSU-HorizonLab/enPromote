@@ -96,6 +96,14 @@
         </div>
         <div class="story-unlock-actions">
           <button
+            class="learn-button secondary"
+            type="button"
+            @click="showRoleplayHistoryModal = true"
+            title="查看往期角色扮演对局与对白回放"
+          >
+            📜 历史战绩
+          </button>
+          <button
             v-if="isHotelAvgChapter"
             class="learn-button secondary"
             type="button"
@@ -314,6 +322,14 @@
 
     <AIQuestionLoadingModal :visible="showAILoadingModal" @continue="handleAILoadingContinue"
       @close="handleAILoadingContinue" ref="aiLoadingModal" />
+
+    <AvgRoleplayHistoryModal
+      :visible="showRoleplayHistoryModal"
+      :is-logged-in="true"
+      :chapter="currentChapterId"
+      @close="showRoleplayHistoryModal = false"
+      @go-to-login="showRoleplayHistoryModal = false; router.push('/login')"
+    />
   </div>
 </template>
 
@@ -332,6 +348,7 @@ import ListeningPractice from '@/components/ListeningPractice.vue'
 import AIQuestionPractice from '@/components/AIQuestionPractice.vue'
 import AIChatPractice from '@/components/AIChatPractice.vue'
 import AIQuestionLoadingModal from '@/components/AIQuestionLoadingModal.vue'
+import AvgRoleplayHistoryModal from '@/components/avg/AvgRoleplayHistoryModal.vue'
 
 // 路由相关
 const route = useRoute()
@@ -340,6 +357,7 @@ const router = useRouter()
 // 响应式数据
 const currentView = ref('map')
 const userInfo = ref(null)
+const showRoleplayHistoryModal = ref(false)
 
 const preloadedQuestionsKey = computed(() => {
   const userId = userInfo.value?._id || 'guest'
@@ -1635,13 +1653,13 @@ const goToStory = () => {
   if (currentChapterId.value === 'A') {
     router.push({
       path: '/avg-test',
-      query: { scenarioId: 'scenario_hotel_01', chapter: 'A', from: 'adventure' }
+      query: { scenarioId: 'scenario_hotel_01', chapter: 'A', runMode: 'standard', from: 'adventure' }
     })
     return
   }
   router.push({
     path: '/avg-test',
-    query: { scenarioId: `scenario_${currentChapterId.value.toLowerCase()}_01`, chapter: currentChapterId.value, from: 'adventure' }
+    query: { scenarioId: `scenario_${currentChapterId.value.toLowerCase()}_01`, chapter: currentChapterId.value, runMode: 'standard', from: 'adventure' }
   })
 }
 
