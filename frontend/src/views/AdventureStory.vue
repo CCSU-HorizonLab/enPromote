@@ -1,219 +1,177 @@
 <template>
   <main class="learn-page adventure-hub-page">
-    <!-- 1. 顶部 HERO 指挥台 -->
-    <section class="hub-hero">
-      <div class="hero-main-card">
-        <div class="hero-kicker-row">
-          <span class="learn-kicker">SCENARIO CAMPAIGN · 场景闯关与角色实战</span>
-          <span v-if="activeChapterData.privilegeExempted" class="hero-privilege-badge">
-            🏅 黑金盲听免修特权生效中
+    <!-- 1. 精简顶部场景控制台 -->
+    <section class="hub-header-card learn-card">
+      <div class="hub-top-bar">
+        <div class="scene-switcher" role="tablist" aria-label="切换场景">
+          <button
+            v-for="chapter in CHAPTERS_META"
+            :key="chapter.id"
+            type="button"
+            class="scene-pill"
+            :class="{ active: chapter.id === currentChapterId }"
+            @click="selectAndSwitchChapter(chapter.id)"
+          >
+            <span>{{ chapter.bossAvatar }}</span>
+            <span>{{ chapter.shortName }}</span>
+          </button>
+          <button type="button" class="hall-link-btn" @click="goToChapterSelection">
+            全部场景 →
+          </button>
+        </div>
+
+        <div class="hub-status-pills">
+          <span class="status-chip">基础 {{ activeChapterProgress }}/5 关</span>
+          <span v-if="activeChapterData.privilegeExempted" class="status-chip is-black-gold">
+            🏅 黑金免修
+          </span>
+          <span v-else-if="activeChapterStars > 0" class="status-chip is-gold">
+            ⭐ {{ activeChapterStars }}/3 星 · {{ activeChapterScore }}分
           </span>
         </div>
-
-        <h1 class="hero-title">以语境为盾，以博弈破局</h1>
-        <p class="hero-subtitle">
-          打破传统孤立背词与生硬剧情的割裂：每个场景均由
-          <strong>“5 阶梯基础训练（模块 A）”</strong> 与
-          <strong>“3 回合真实 NPC 角色博弈（模块 B）”</strong>
-          深度咬合而成。学完即用，在真实冲突中锻造交际定力。
-        </p>
-
-        <div class="hero-actions">
-          <button class="learn-button hero-cta-btn" type="button" @click="enterCurrentAdventure">
-            <span>{{ isChapterComplete(currentChapterId) ? '⚔️ 进入 Boss 实战博弈' : `🎯 继续主线：${nextPlayableStep.name}` }}</span>
-            <svg class="btn-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-              <path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </button>
-
-          <button class="learn-button secondary hero-ng-btn" type="button" @click="enterBlindListening(currentChapterId)">
-            <span>📞 二周目盲听挑战（拿黑金免修）</span>
-          </button>
-
-          <button class="hero-ghost-btn" type="button" @click="scrollToHistory">
-            <span>📜 历史战绩{{ roleplayStats?.totalRuns ? ` (${roleplayStats.totalRuns})` : '' }}</span>
-          </button>
-
-          <button class="hero-ghost-btn" type="button" @click="goToChapterSelection">
-            <span>🗺️ 场景大厅</span>
-          </button>
-        </div>
       </div>
 
-      <!-- 右侧学习战报概览仪表盘 -->
-      <aside class="hero-telemetry-card learn-card" aria-label="全域学习态势">
-        <div class="telemetry-header">
-          <span class="telemetry-kicker">Mission Telemetry</span>
-          <span class="telemetry-sub">全域战情</span>
+      <div class="hub-hero-row">
+        <div class="hub-hero-copy">
+          <h1>{{ activeChapterMeta.name }}</h1>
+          <p>{{ activeChapterMeta.description }}</p>
         </div>
 
-        <div class="telemetry-metrics-grid">
-          <div class="metric-block">
-            <span class="metric-label">当前主线场景</span>
-            <strong class="metric-value truncate">{{ activeChapterMeta.shortName }}</strong>
-            <small class="metric-hint">{{ activeChapterProgress }}/5 关完成</small>
-          </div>
-
-          <div class="metric-block">
-            <span class="metric-label">角色博弈总星级</span>
-            <strong class="metric-value gold">⭐ {{ totalAvgStars }}<span class="denom">/{{ totalPossibleStars }}</span></strong>
-            <small class="metric-hint">{{ completedAvgCount }} 个场景已破局</small>
-          </div>
-
-          <div class="metric-block">
-            <span class="metric-label">基础关卡总进度</span>
-            <strong class="metric-value">{{ totalCompletedLevels }}<span class="denom">/{{ totalStepsCount }}</span></strong>
-            <small class="metric-hint">词汇·拼写·听力·AI·实战</small>
-          </div>
-
-          <div class="metric-block">
-            <span class="metric-label">连续学习</span>
-            <strong class="metric-value">{{ streakDays }}<span class="denom">天</span></strong>
-            <small class="metric-hint">保持每日行动惯性</small>
-          </div>
-        </div>
-      </aside>
-    </section>
-
-    <!-- 2. 当前主线核心作战卡（Active Mission Command Deck） -->
-    <section class="active-mission-deck learn-card">
-      <div class="deck-header-row">
-        <div class="deck-title-group">
-          <div class="deck-badges">
-            <span class="scene-category-pill">{{ activeChapterMeta.category }}</span>
-            <span class="scene-active-pill">🔥 当前主线</span>
-            <span v-if="activeChapterData.privilegeExempted" class="scene-exempt-pill">
-              🏅 黑金免修全通
-            </span>
-            <span v-else-if="activeChapterStars > 0" class="scene-stars-pill">
-              ⭐ {{ activeChapterStars }}/3 星战绩
-            </span>
-          </div>
-          <h2 class="deck-title">{{ activeChapterMeta.name }}</h2>
-          <p class="deck-desc">{{ activeChapterMeta.description }}</p>
-        </div>
-
-        <button class="switch-scene-btn" type="button" @click="goToChapterSelection">
-          切换主线场景 ➔
+        <button class="learn-button hub-primary-cta" type="button" @click="enterCurrentAdventure">
+          <span>{{ nextActionLabel }}</span>
+          <span aria-hidden="true">→</span>
         </button>
       </div>
+    </section>
 
-      <!-- 双轨并行作战看板 -->
-      <div class="dual-track-container">
-        <!-- 轨道 A: 5 阶能力攻防链 (Module A) -->
-        <div class="track-card track-a">
-          <div class="track-header">
-            <div class="track-badge-tag">模块 A · 基础梯级训练</div>
-            <h3>5 关能力层层筑基</h3>
-            <p>词汇记忆 → 拼写查漏 → 听力阶梯 → AI 语用 → 礼宾部热身</p>
-          </div>
+    <!-- 2. 聚焦双标签工作区（主线关卡 | 角色扮演历史） -->
+    <nav class="hub-tabs-bar" aria-label="工作区切换">
+      <button
+        type="button"
+        class="hub-tab-btn"
+        :class="{ active: activeTab === 'mission' }"
+        @click="switchTab('mission')"
+      >
+        🎯 主线关卡与 Boss 战
+      </button>
+      <button
+        type="button"
+        class="hub-tab-btn"
+        :class="{ active: activeTab === 'history' }"
+        @click="switchTab('history')"
+      >
+        📜 角色扮演历史
+        <span v-if="roleplayStats?.totalRuns" class="tab-count">{{ roleplayStats.totalRuns }}</span>
+      </button>
+    </nav>
 
-          <div class="step-nodes-chain">
-            <div
-              v-for="step in levelSteps"
-              :key="step.key"
-              class="step-node-item"
-              :class="getStepNodeClass(step.key)"
-              @click="enterLevelDirectly(step.key)"
-            >
-              <div class="step-icon-bubble">
-                <span v-if="isStepDone(step.key)" class="step-check">✓</span>
-                <span v-else class="step-num">{{ step.index }}</span>
-              </div>
-              <div class="step-info">
-                <div class="step-name-row">
-                  <strong>{{ step.name }}</strong>
-                  <span class="step-tag-pill">{{ step.tag }}</span>
-                </div>
-                <small>{{ step.desc }}</small>
-              </div>
-              <div class="step-status-chip">
-                {{ isStepDone(step.key) ? '已完成' : (nextPlayableStep.key === step.key ? '当前任务' : '待解锁') }}
-              </div>
-            </div>
+    <!-- Tab 1: 当前主线双轨（左：5 关基础 | 右：Boss 战） -->
+    <section v-show="activeTab === 'mission'" class="mission-grid">
+      <!-- 左栏：模块 A · 5 阶基础训练 -->
+      <div class="mission-panel learn-card">
+        <div class="panel-head">
+          <div>
+            <span class="panel-kicker">模块 A · 场景筑基</span>
+            <h2>5 关基础训练</h2>
           </div>
+          <span class="panel-progress-text">{{ activeChapterProgress }} / 5</span>
         </div>
 
-        <!-- 轨道 B: 角色博弈 Boss 战 (Module B) -->
-        <div class="track-card track-b">
-          <div class="track-header">
-            <div class="track-badge-tag boss">模块 B · 角色剧情实战博弈</div>
-            <h3>午夜冲突与好感度谈判</h3>
-            <p>将刚练过的核心词汇，放进与真实 NPC 的 3 回合利益交涉中</p>
-          </div>
+        <div class="steps-list">
+          <button
+            v-for="step in levelSteps"
+            :key="step.key"
+            type="button"
+            class="step-row"
+            :class="getStepNodeClass(step.key)"
+            @click="enterLevelDirectly(step.key)"
+          >
+            <span class="step-badge">
+              {{ isStepDone(step.key) ? '✓' : step.index }}
+            </span>
 
-          <div class="boss-dossier-box">
-            <div class="boss-profile-head">
-              <span class="boss-avatar-badge">{{ activeChapterMeta.bossAvatar }}</span>
-              <div class="boss-profile-copy">
-                <h4>{{ activeChapterMeta.bossName }}</h4>
-                <span class="boss-role-tag">{{ activeChapterMeta.bossRole }}</span>
-              </div>
-            </div>
+            <span class="step-copy">
+              <strong>{{ step.name }}</strong>
+              <small>{{ step.desc }}</small>
+            </span>
 
-            <blockquote class="boss-quote">
-              {{ activeChapterMeta.bossQuote }}
-            </blockquote>
-
-            <div class="boss-status-banner" :class="{ 'is-completed': activeChapterStars > 0, 'is-exempt': activeChapterData.privilegeExempted }">
-              <div v-if="activeChapterData.privilegeExempted">
-                <strong>🏅 黑金免修特权已生效</strong>
-                <p>二周目盲听定级满分，模块 A 基础关卡享受免修直通特权。</p>
-              </div>
-              <div v-else-if="activeChapterStars > 0">
-                <strong>⭐ 最高战报：{{ activeChapterStars }}/3 星（{{ activeChapterScore }} 分）</strong>
-                <p>已达成 {{ activeChapterPrestige || '谈判破局' }}，破局词汇已全量归档复盘池。</p>
-              </div>
-              <div v-else-if="isChapterComplete(currentChapterId)">
-                <strong>🔥 基础关卡已全通！Boss 战随时就绪</strong>
-                <p>你的词汇与语用表达已准备就绪，点击下方按钮立即迎战 {{ activeChapterMeta.bossName }}。</p>
-              </div>
-              <div v-else>
-                <strong>🔒 前置 5 关推进中（或直接二周目盲听破关）</strong>
-                <p>完成模块 A 全部关卡即可解锁剧情博弈；或点击下方挑战二周目盲听一键免修。</p>
-              </div>
-            </div>
-
-            <div class="boss-actions-row">
-              <button
-                class="learn-button boss-battle-btn"
-                type="button"
-                :disabled="!isChapterComplete(currentChapterId) && !activeChapterData.privilegeExempted"
-                @click="enterBossBattle(currentChapterId)"
-              >
-                {{ isChapterComplete(currentChapterId) || activeChapterData.privilegeExempted ? '⚔️ 迎战 Boss 角色谈判' : '🔒 完成前置训练解锁' }}
-              </button>
-              <button
-                class="learn-button secondary boss-ng-btn"
-                type="button"
-                @click="enterBlindListening(currentChapterId)"
-                title="二周目午夜电话全盲听，0 显露通关拿黑金免修"
-              >
-                🎧 二周目盲听试炼
-              </button>
-              <button
-                class="boss-history-link-btn"
-                type="button"
-                @click="scrollToHistory"
-              >
-                📜 查看角色扮演历史记录{{ roleplayStats?.totalRuns ? ` (${roleplayStats.totalRuns})` : '' }}
-              </button>
-            </div>
-          </div>
+            <span class="step-state">
+              {{ isStepDone(step.key) ? '已完成' : (nextPlayableStep.key === step.key ? '去完成 →' : '待解锁') }}
+            </span>
+          </button>
         </div>
+      </div>
+
+      <!-- 右栏：模块 B · 角色博弈 Boss 战 -->
+      <div class="mission-panel boss-panel learn-card">
+        <div class="panel-head">
+          <div>
+            <span class="panel-kicker is-boss">模块 B · 实战角色扮演</span>
+            <h2>与 {{ activeChapterMeta.bossName }} 交涉</h2>
+          </div>
+          <span class="boss-avatar-chip">{{ activeChapterMeta.bossAvatar }}</span>
+        </div>
+
+        <p class="boss-role-desc">{{ activeChapterMeta.bossRole }}</p>
+
+        <div
+          class="boss-status-card"
+          :class="{
+            'is-exempt': activeChapterData.privilegeExempted,
+            'is-done': activeChapterStars > 0
+          }"
+        >
+          <template v-if="activeChapterData.privilegeExempted">
+            <strong>🏅 黑金盲听免修已激活</strong>
+            <p>已凭 0 显露盲听通关，模块 A 全 5 关自动点亮。</p>
+          </template>
+          <template v-else-if="activeChapterStars > 0">
+            <strong>⭐ 当前最佳战绩：{{ activeChapterStars }}/3 星（{{ activeChapterScore }} 分）</strong>
+            <p>可随时再开一局刷新评分，或直接挑战二周目盲听。</p>
+          </template>
+          <template v-else-if="isChapterComplete(currentChapterId)">
+            <strong>🔥 基础关卡已全通，Boss 战已就绪</strong>
+            <p>在 3 回合英文交涉中运用本场景词汇争取最高星级。</p>
+          </template>
+          <template v-else>
+            <strong>🔒 完成前置 5 关解锁一周目面谈</strong>
+            <p>也可跳过前置，直接挑战二周目盲听（3 星黑金即全章免修）。</p>
+          </template>
+        </div>
+
+        <div class="boss-cta-stack">
+          <button
+            class="learn-button boss-btn"
+            type="button"
+            :disabled="!isChapterComplete(currentChapterId) && !activeChapterData.privilegeExempted"
+            @click="enterBossBattle(currentChapterId)"
+          >
+            {{ isChapterComplete(currentChapterId) || activeChapterData.privilegeExempted ? '⚔️ 一周目 · 前台面谈实战' : '🔒 完成 5 关后解锁一周目' }}
+          </button>
+
+          <button
+            class="learn-button secondary boss-btn"
+            type="button"
+            @click="enterBlindListening(currentChapterId)"
+          >
+            🎧 二周目 · 午夜盲听挑战
+          </button>
+        </div>
+
+        <button type="button" class="history-jump-link" @click="switchTab('history')">
+          <span>📜 查看角色扮演历史记录与对白回放{{ roleplayStats?.totalRuns ? `（${roleplayStats.totalRuns} 场）` : '' }}</span>
+          <span aria-hidden="true">→</span>
+        </button>
       </div>
     </section>
 
-    <!-- 2.5 角色扮演历史记录与战绩回放 -->
-    <section id="roleplay-history" ref="historySectionRef" class="roleplay-history-section learn-card">
-      <div class="section-heading-row history-heading-row">
+    <!-- Tab 2: 角色扮演历史记录与回放 -->
+    <section v-show="activeTab === 'history'" id="roleplay-history" class="history-panel-wrap learn-card">
+      <div class="history-panel-head">
         <div>
-          <span class="learn-kicker">ROLEPLAY ARCHIVES</span>
-          <h2>📜 角色扮演历史记录与回放</h2>
+          <h2>📜 角色扮演历史记录</h2>
+          <p>点击任意一场对局卡片，即可回放完整英文对话、评分明细与破局金句。</p>
         </div>
-        <p class="section-heading-tip">
-          每次与 NPC 的实战交涉都会自动归档，点击任意对局卡片可回放完整英文对白、评分细目与破局金句。
-        </p>
       </div>
 
       <AvgRoleplayHistoryPanel
@@ -222,204 +180,55 @@
         @go-to-login="router.push('/login')"
       />
     </section>
-
-    <!-- 3. 场景任务库档案矩阵 (Scenario Campaign Library) -->
-    <section class="scenario-library-section">
-      <div class="section-heading-row">
-        <div>
-          <span class="learn-kicker">CAMPAIGN ARCHIVES</span>
-          <h2>场景任务库档案</h2>
-        </div>
-        <p class="section-heading-tip">
-          所有场景均支持【5 阶梯基础训练】与【角色博弈 Boss 战】完整闭环，点击卡片即可切换为主线。
-        </p>
-      </div>
-
-      <div class="scenario-grid">
-        <article
-          v-for="chapter in CHAPTERS_META"
-          :key="chapter.id"
-          class="scenario-card learn-card"
-          :class="{ 'is-active': chapter.id === currentChapterId, 'is-completed': isChapterComplete(chapter.id) }"
-          @click="selectAndSwitchChapter(chapter.id)"
-        >
-          <div class="scenario-card-top">
-            <div class="scenario-tag-cluster">
-              <span class="category-pill">{{ chapter.category }}</span>
-              <span v-if="chapter.id === currentChapterId" class="current-pill">当前主线</span>
-              <span v-if="getChapterData(chapter.id).privilegeExempted" class="privilege-pill">🏅 黑金免修</span>
-              <span v-else-if="getAvgStars(chapter.id) > 0" class="star-pill">⭐ {{ getAvgStars(chapter.id) }}/3 星</span>
-            </div>
-            <span class="scene-id-badge">{{ chapter.id }}</span>
-          </div>
-
-          <h3 class="scenario-title">{{ chapter.name }}</h3>
-          <p class="scenario-desc">{{ chapter.description }}</p>
-
-          <div class="scenario-npc-row">
-            <span class="npc-avatar">{{ chapter.bossAvatar }}</span>
-            <div class="npc-meta">
-              <strong>对弈对手：{{ chapter.bossName }}</strong>
-              <small>{{ chapter.bossRole }}</small>
-            </div>
-          </div>
-
-          <div class="scenario-words-preview">
-            <span class="words-label">破局词库：</span>
-            <div class="words-pill-list">
-              <span v-for="word in chapter.vocabulary.slice(0, 5)" :key="word" class="vocab-chip">
-                {{ word }}
-              </span>
-              <span v-if="chapter.vocabulary.length > 5" class="vocab-chip more">
-                +{{ chapter.vocabulary.length - 5 }}
-              </span>
-            </div>
-          </div>
-
-          <div class="scenario-card-progress">
-            <div class="progress-bar-bg">
-              <div class="progress-bar-fill" :style="{ width: getChapterProgressPercent(chapter.id) + '%' }"></div>
-            </div>
-            <span class="progress-label">
-              {{ getChapterCompletedCount(chapter.id) }}/5 关已完成
-            </span>
-          </div>
-
-          <div class="scenario-card-actions" @click.stop>
-            <button class="learn-button" type="button" @click="selectAndSwitchChapter(chapter.id)">
-              {{ chapter.id === currentChapterId ? '继续推进' : '切换为主线' }}
-            </button>
-            <button
-              class="learn-button secondary"
-              type="button"
-              :disabled="!isChapterComplete(chapter.id) && !getChapterData(chapter.id).privilegeExempted"
-              @click="enterBossBattle(chapter.id)"
-            >
-              Boss 实战
-            </button>
-          </div>
-        </article>
-      </div>
-    </section>
-
-    <!-- 4. 双轨合一新玩法解析说明卡 -->
-    <section class="gameplay-philosophy-deck learn-card">
-      <div class="philosophy-header">
-        <span class="learn-kicker">WHY THIS DESIGN</span>
-        <h2>为什么将角色扮演与闯关学习合为一体？</h2>
-        <p>告别“先背完几千个单词再开口”的传统拖延陷阱，让每一颗语言子弹都有落点。</p>
-      </div>
-
-      <div class="philosophy-grid">
-        <div class="philosophy-card">
-          <div class="phil-num">01</div>
-          <h3>梯级基础打磨（稳扎稳打）</h3>
-          <p>
-            词汇 Anki 闪卡回忆、靶向缺口拼写、盲听台阶进阶与 AI 语用得体度比对，每天 15 分钟闭环强化，牢固筑牢核心语料防线。
-          </p>
-        </div>
-
-        <div class="philosophy-card">
-          <div class="phil-num">02</div>
-          <h3>即时角色对抗（学完即战）</h3>
-          <p>
-            刚掌握的 <code>reservation</code>、<code>complimentary upgrade</code>，立即在午夜前台被主管 Arthur 步步紧逼。好感度动态涨跌，倒逼学习者运用得体策略破局。
-          </p>
-        </div>
-
-        <div class="philosophy-card">
-          <div class="phil-num">03</div>
-          <h3>二周目盲听免修（强者跃迁）</h3>
-          <p>
-            若你已具备扎实的听力与口语功底，无需忍受低阶关卡重复刷题。直接挑战二周目午夜电话全盲听，3 星通过即可享受整章免修特权！
-          </p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5. 联动学情复盘入口横幅 -->
-    <section class="review-bridge-banner learn-card">
-      <div class="bridge-copy">
-        <span class="bridge-icon">📊</span>
-        <div>
-          <h3>闯关与博弈中的知识缺口，已自动沉淀进复盘池</h3>
-          <p>在基础关卡中标记模糊的词汇、拼写错漏点与 Boss 谈判中扣除好感度的薄弱表达，已归档待命。</p>
-        </div>
-      </div>
-      <button class="learn-button bridge-cta-btn" type="button" @click="goToReviewReport">
-        前往专属复盘池 ➔
-      </button>
-    </section>
   </main>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getUserInfo, switchChapter } from '@/api/auth'
-import { getDailyStudyReport } from '@/api/report'
 import AvgRoleplayHistoryPanel from '@/components/avg/AvgRoleplayHistoryPanel.vue'
 import { toast } from '@/utils/toastService'
 
+const route = useRoute()
 const router = useRouter()
 
-// 用户态与章节状态
 const userInfo = ref(null)
 const currentChapterId = ref('A')
-const dailyReport = ref(null)
-const historySectionRef = ref(null)
+const activeTab = ref(route.query.tab === 'history' || route.hash === '#roleplay-history' ? 'history' : 'mission')
 const roleplayStats = ref(null)
 
-// 基础 5 关能力层级定义
 const levelSteps = [
-  { key: 'wordP', index: 1, name: '词汇认知', tag: 'Anki闪卡', desc: '掌握核心破局词与搭配' },
-  { key: 'spellP', index: 2, name: '靶向拼写', tag: '精准查漏', desc: '强化高频核心词精准拼写' },
-  { key: 'listenP', index: 3, name: '听力阶梯', tag: '语流捕捉', desc: '盲听与高频场景挖空听辨' },
-  { key: 'customsP', index: 4, name: 'AI 语用', tag: '得体博弈', desc: '委婉语气与得体句式甄别' },
-  { key: 'coverP', index: 5, name: '礼宾实战', tag: '口语热身', desc: '与白天前台礼宾真实对话' }
+  { key: 'wordP', index: 1, name: '词汇认知', desc: '掌握场景核心词与搭配' },
+  { key: 'spellP', index: 2, name: '靶向拼写', desc: '强化高频核心词拼写' },
+  { key: 'listenP', index: 3, name: '听力阶梯', desc: '语流听辨与场景挖空' },
+  { key: 'customsP', index: 4, name: 'AI 语用', desc: '得体委婉句式练习' },
+  { key: 'coverP', index: 5, name: '礼宾实战', desc: '与 AI 热身完成对话任务' }
 ]
 
-// 场景档案库配置
 const CHAPTERS_META = [
   {
     id: 'A',
     name: '希尔顿酒店 · 午夜预订危机',
     shortName: '酒店场景',
-    category: '旅行出行 · 关键博弈',
-    scenarioId: 'scenario_hotel_01',
-    description: '深夜抵达前台却遭遇系统查无订单，需核对确认号、交涉临时押金并机智争取升房权益。',
+    description: '深夜抵达前台核对订单、确认押金条款，并礼貌争取行政套房升级。',
     bossName: 'Arthur',
-    bossRole: '希尔顿前台主管 · 严苛照章办事',
+    bossRole: '希尔顿前台主管 · 严谨看重礼节与凭证',
     bossAvatar: '🛎️',
-    bossQuote: '“先生，系统里确实查不到 Alex 的预订。今晚客房全满，请出示有效凭据。”',
-    vocabulary: ['reservation', 'confirmation', 'complimentary', 'upgrade', 'concierge', 'deposit', 'refundable'],
-    keyPhrases: [
-      'I have a reservation under the name of Alex.',
-      'I was wondering if a complimentary upgrade might be possible.',
-      'Could you confirm whether the deposit is refundable?'
-    ]
+    scenarioId: 'scenario_hotel_01'
   },
   {
     id: 'B',
-    name: '米其林星级晚宴 · 商务接待对策',
+    name: '米其林星级晚宴 · 商务接待',
     shortName: '餐厅场景',
-    category: '商务社交 · 宴请礼仪',
-    scenarioId: 'scenario_restaurant_01',
-    description: '应对重要外宾招待，从核对包厢、特殊忌口沟通、酒水推荐到突发加菜与账单争议处理。',
+    description: '应对重要外宾招待，完成点餐推荐、忌口确认与分单结账沟通。',
     bossName: 'Elena',
-    bossRole: '餐厅高级领班 · 挑剔细节',
+    bossRole: '餐厅高级领班 · 挑剔细节与节奏',
     bossAvatar: '🍷',
-    bossQuote: '“今晚主厨推荐的安格斯牛排需提前醒味，请问贵宾有任何忌口或特殊偏好吗？”',
-    vocabulary: ['appetizer', 'dietary', 'beverage', 'complimentary', 'split the bill', 'recommendation'],
-    keyPhrases: [
-      'Could you recommend something lighter for the appetizer?',
-      'Are there any dietary restrictions or allergies?',
-      'Could we have the bill split between these two cards?'
-    ]
+    scenarioId: 'scenario_restaurant_01'
   }
 ]
 
-// 计算属性
 const activeChapterMeta = computed(() => {
   return CHAPTERS_META.find(c => c.id === currentChapterId.value) || CHAPTERS_META[0]
 })
@@ -428,21 +237,9 @@ const getChapterData = (chapterId) => {
   return userInfo.value?.chapters?.[chapterId] || {}
 }
 
-const activeChapterData = computed(() => {
-  return getChapterData(currentChapterId.value)
-})
-
-const activeChapterStars = computed(() => {
-  return Number(activeChapterData.value.avgStars || 0)
-})
-
-const activeChapterScore = computed(() => {
-  return Number(activeChapterData.value.avgScore || 0)
-})
-
-const activeChapterPrestige = computed(() => {
-  return activeChapterData.value.avgPrestigeTier || ''
-})
+const activeChapterData = computed(() => getChapterData(currentChapterId.value))
+const activeChapterStars = computed(() => Number(activeChapterData.value.avgStars || 0))
+const activeChapterScore = computed(() => Number(activeChapterData.value.avgScore || 0))
 
 const isStepDone = (key) => {
   const data = activeChapterData.value
@@ -461,22 +258,21 @@ const getChapterCompletedCount = (chapterId) => {
   return levelSteps.reduce((sum, step) => sum + (data[step.key] ? 1 : 0), 0)
 }
 
-const getChapterProgressPercent = (chapterId) => {
-  const completed = getChapterCompletedCount(chapterId)
-  return Math.round((completed / levelSteps.length) * 100)
-}
-
-const activeChapterProgress = computed(() => {
-  return getChapterCompletedCount(currentChapterId.value)
-})
+const activeChapterProgress = computed(() => getChapterCompletedCount(currentChapterId.value))
 
 const nextPlayableStep = computed(() => {
   const data = activeChapterData.value
   if (data.privilegeExempted || isChapterComplete(currentChapterId.value)) {
-    return { key: 'boss', index: 6, name: 'Boss 实战博弈', tag: '谈判决战', desc: '直通角色剧情攻防' }
+    return { key: 'boss', name: 'Boss 实战' }
   }
-  const next = levelSteps.find(step => !data[step.key])
-  return next || levelSteps[0]
+  return levelSteps.find(step => !data[step.key]) || levelSteps[0]
+})
+
+const nextActionLabel = computed(() => {
+  if (isChapterComplete(currentChapterId.value)) {
+    return '⚔️ 进入 Boss 角色实战'
+  }
+  return `🎯 继续：${nextPlayableStep.value.name}`
 })
 
 const getStepNodeClass = (key) => {
@@ -484,40 +280,14 @@ const getStepNodeClass = (key) => {
   const isCurrent = nextPlayableStep.value.key === key
   return {
     'is-done': done,
-    'is-current': isCurrent,
-    'is-locked': !done && !isCurrent
+    'is-current': isCurrent
   }
 }
 
-// 全局战情统计
-const totalStepsCount = computed(() => CHAPTERS_META.length * levelSteps.length)
-const totalPossibleStars = computed(() => CHAPTERS_META.length * 3)
-
-const totalCompletedLevels = computed(() => {
-  return CHAPTERS_META.reduce((sum, c) => sum + getChapterCompletedCount(c.id), 0)
-})
-
-const totalAvgStars = computed(() => {
-  return CHAPTERS_META.reduce((sum, c) => sum + getAvgStars(c.id), 0)
-})
-
-const completedAvgCount = computed(() => {
-  return CHAPTERS_META.filter(c => getAvgStars(c.id) > 0 || getChapterData(c.id).privilegeExempted).length
-})
-
-const getAvgStars = (chapterId) => {
-  return Number(getChapterData(chapterId).avgStars || 0)
+const switchTab = (tab) => {
+  activeTab.value = tab
 }
 
-const streakDays = computed(() => {
-  return userInfo.value?.streakDays || userInfo.value?.cet4?.streakDays || 1
-})
-
-const hasAnyPrivilege = computed(() => {
-  return CHAPTERS_META.some(c => Boolean(getChapterData(c.id).privilegeExempted))
-})
-
-// 导航与行动
 const enterCurrentAdventure = () => {
   if (isChapterComplete(currentChapterId.value)) {
     enterBossBattle(currentChapterId.value)
@@ -553,24 +323,19 @@ const enterBlindListening = (chapterId = currentChapterId.value) => {
 }
 
 const selectAndSwitchChapter = async (chapterId) => {
-  if (chapterId === currentChapterId.value) {
-    enterCurrentAdventure()
-    return
-  }
-
+  if (chapterId === currentChapterId.value) return
   try {
     const res = await switchChapter(chapterId)
     const data = res.data || res
     if (data.code === 200) {
       currentChapterId.value = chapterId
-      toast.success(`已切换至主线：${CHAPTERS_META.find(c => c.id === chapterId)?.name}`)
+      toast.success(`已切换至${CHAPTERS_META.find(c => c.id === chapterId)?.shortName || '新场景'}`)
       await fetchUserData()
     } else {
-      toast.error(data.message || '切换章节失败')
+      toast.error(data.message || '切换场景失败')
     }
-  } catch (error) {
-    console.error('切换章节异常:', error)
-    toast.error('切换章节失败，请检查网络')
+  } catch {
+    toast.error('切换场景失败，请检查网络')
   }
 }
 
@@ -578,29 +343,12 @@ const goToChapterSelection = () => {
   router.push('/chapters')
 }
 
-const goToReviewReport = () => {
-  router.push('/review-ai-chat')
-}
-
-const scrollToHistory = () => {
-  historySectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-
-// 数据加载
 const fetchUserData = async () => {
   try {
-    const [infoRes, reportRes] = await Promise.all([
-      getUserInfo(),
-      getDailyStudyReport().catch(() => null)
-    ])
-
+    const infoRes = await getUserInfo()
     if (infoRes.data?.code === 200) {
       userInfo.value = infoRes.data
       currentChapterId.value = infoRes.data.currentChapter || 'A'
-    }
-
-    if (reportRes?.data?.code === 200) {
-      dailyReport.value = reportRes.data.data
     }
   } catch (error) {
     console.error('加载闯关中枢数据失败:', error)
@@ -616,909 +364,433 @@ onMounted(() => {
 .adventure-hub-page {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 18px;
 }
 
-/* ================= 1. 顶部 HERO 指挥台 ================= */
-.hub-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) 340px;
-  gap: 20px;
-  align-items: stretch;
-}
-
-.hero-main-card {
-  padding: 38px 42px;
-  border-radius: 30px;
+/* 1. 精简顶部场景控制台 */
+.hub-header-card {
+  padding: 24px 28px;
   background:
-    radial-gradient(circle at 10% 20%, rgba(31, 138, 112, 0.18), transparent 45%),
-    radial-gradient(circle at 90% 80%, rgba(240, 164, 58, 0.14), transparent 40%),
-    linear-gradient(135deg, #fffdf8 0%, #fbf8f0 100%);
-  border: 1px solid rgba(36, 49, 47, 0.1);
-  box-shadow: var(--learn-shadow-soft);
+    radial-gradient(circle at 8% 12%, rgba(31, 138, 112, 0.1), transparent 42%),
+    linear-gradient(135deg, #fffdf8 0%, #fbf7ec 100%);
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 18px;
 }
 
-.hero-kicker-row {
+.hub-top-bar {
   display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
 }
 
-.hero-privilege-badge {
+.scene-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scene-pill {
   display: inline-flex;
   align-items: center;
-  padding: 4px 12px;
+  gap: 6px;
+  padding: 6px 14px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #1e293b, #0f172a);
-  color: #fcd34d;
-  font-size: 12px;
-  font-weight: 700;
-  border: 1px solid #f59e0b;
-}
-
-.hero-title {
-  margin: 0 0 14px;
-  font-size: clamp(30px, 3.8vw, 48px);
-  font-weight: 900;
-  line-height: 1.15;
-  color: var(--learn-ink);
-  letter-spacing: -0.5px;
-}
-
-.hero-subtitle {
-  margin: 0 0 28px;
-  color: var(--learn-muted);
-  font-size: 16px;
-  line-height: 1.65;
-  max-width: 680px;
-}
-
-.hero-subtitle strong {
-  color: var(--learn-primary-dark);
-}
-
-.hero-actions {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.hero-cta-btn {
-  font-size: 15px;
-  padding: 0 24px;
-  min-height: 48px;
-}
-
-.btn-arrow {
-  width: 18px;
-  height: 18px;
-  margin-left: 2px;
-}
-
-.hero-ng-btn {
-  min-height: 48px;
-  padding: 0 20px;
-  font-size: 14px;
-}
-
-.hero-ghost-btn {
-  background: transparent;
-  color: var(--learn-muted);
-  font-weight: 700;
-  font-size: 14px;
-  padding: 0 14px;
-  min-height: 48px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.hero-ghost-btn:hover {
   background: rgba(36, 49, 47, 0.06);
-  color: var(--learn-ink);
-}
-
-/* 右侧战报仪表盘 */
-.hero-telemetry-card {
-  padding: 28px 24px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  background: #ffffff;
-}
-
-.telemetry-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding-bottom: 14px;
-  border-bottom: 1px dashed var(--learn-line);
-}
-
-.telemetry-kicker {
-  font-size: 11px;
-  letter-spacing: 1px;
-  font-weight: 900;
-  color: var(--learn-primary);
-  text-transform: uppercase;
-}
-
-.telemetry-sub {
-  font-size: 12px;
   color: var(--learn-muted);
-  font-weight: 700;
-}
-
-.telemetry-metrics-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px 12px;
-  margin-top: 18px;
-}
-
-.metric-block {
-  display: flex;
-  flex-direction: column;
-}
-
-.metric-label {
-  font-size: 12px;
-  color: var(--learn-muted);
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-
-.metric-value {
-  font-size: 26px;
-  font-weight: 900;
-  line-height: 1.1;
-  color: var(--learn-ink);
-}
-
-.metric-value.truncate {
-  font-size: 18px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.metric-value.gold {
-  color: #d97706;
-}
-
-.metric-value .denom {
-  font-size: 15px;
-  color: var(--learn-muted);
-  font-weight: 600;
-}
-
-.metric-hint {
-  font-size: 11px;
-  color: var(--learn-muted);
-  margin-top: 4px;
-}
-
-/* ================= 2. 当前主线核心作战卡 ================= */
-.active-mission-deck {
-  padding: 32px 36px;
-  background: #ffffff;
-  border-radius: var(--learn-radius-lg);
-  box-shadow: var(--learn-shadow);
-  border: 1px solid rgba(31, 138, 112, 0.2);
-}
-
-.deck-header-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
-  padding-bottom: 24px;
-  border-bottom: 1px solid var(--learn-line);
-  margin-bottom: 28px;
-}
-
-.deck-title-group {
-  max-width: 820px;
-}
-
-.deck-badges {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.scene-category-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(36, 49, 47, 0.08);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--learn-ink);
-}
-
-.scene-active-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--learn-green-soft);
-  color: var(--learn-primary-dark);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.scene-exempt-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #111827;
-  color: #fbbf24;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.scene-stars-pill {
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #fef3c7;
-  color: #b45309;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.deck-title {
-  font-size: 28px;
-  font-weight: 900;
-  color: var(--learn-ink);
-  margin: 0 0 8px;
-}
-
-.deck-desc {
-  margin: 0;
-  color: var(--learn-muted);
-  font-size: 15px;
-  line-height: 1.6;
-}
-
-.switch-scene-btn {
-  background: transparent;
-  color: var(--learn-primary);
-  font-size: 14px;
-  font-weight: 800;
-  padding: 8px 16px;
-  border: 1px solid rgba(31, 138, 112, 0.3);
-  border-radius: 999px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.2s;
-}
-
-.switch-scene-btn:hover {
-  background: var(--learn-green-soft);
-  border-color: var(--learn-primary);
-}
-
-/* 双轨并行看板 */
-.dual-track-container {
-  display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  gap: 24px;
-}
-
-.track-card {
-  padding: 24px;
-  border-radius: var(--learn-radius-md);
-  background: #fbfbf8;
-  border: 1px solid var(--learn-line);
-}
-
-.track-header {
-  margin-bottom: 20px;
-}
-
-.track-badge-tag {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--learn-primary);
-  margin-bottom: 6px;
-}
-
-.track-badge-tag.boss {
-  color: #b45309;
-}
-
-.track-header h3 {
-  margin: 0 0 4px;
-  font-size: 20px;
-  color: var(--learn-ink);
-}
-
-.track-header p {
-  margin: 0;
   font-size: 13px;
-  color: var(--learn-muted);
-}
-
-/* 轨道 A 步骤链 */
-.step-nodes-chain {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.step-node-item {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 16px;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid var(--learn-line);
+  font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: all 0.16s ease;
 }
 
-.step-node-item:hover {
-  transform: translateX(4px);
-  border-color: var(--learn-primary);
+.scene-pill:hover {
+  background: rgba(31, 138, 112, 0.12);
+  color: var(--learn-primary-dark);
 }
 
-.step-node-item.is-done {
-  background: #f6fcf8;
-  border-color: #a7f3d0;
-}
-
-.step-node-item.is-current {
-  background: #ffffff;
-  border: 2px solid var(--learn-primary);
-  box-shadow: 0 4px 14px rgba(31, 138, 112, 0.15);
-}
-
-.step-icon-bubble {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: rgba(36, 49, 47, 0.08);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 800;
-  font-size: 14px;
-  color: var(--learn-muted);
-}
-
-.step-node-item.is-done .step-icon-bubble {
-  background: #10b981;
-  color: #ffffff;
-}
-
-.step-node-item.is-current .step-icon-bubble {
+.scene-pill.active {
   background: var(--learn-primary);
   color: #ffffff;
+  box-shadow: 0 6px 14px rgba(31, 138, 112, 0.22);
 }
 
-.step-name-row {
+.hall-link-btn {
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--learn-primary-dark);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hall-link-btn:hover {
+  text-decoration: underline;
+}
+
+.hub-status-pills {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
-.step-name-row strong {
-  font-size: 15px;
+.status-chip {
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid var(--learn-line);
+  font-size: 12.5px;
+  font-weight: 700;
   color: var(--learn-ink);
 }
 
-.step-tag-pill {
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 4px;
+.status-chip.is-gold {
+  background: #fef3c7;
+  border-color: #fde68a;
+  color: #b45309;
+}
+
+.status-chip.is-black-gold {
+  background: #1e293b;
+  border-color: #f59e0b;
+  color: #fbbf24;
+}
+
+.hub-hero-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.hub-hero-copy h1 {
+  margin: 0 0 6px;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 900;
+  color: var(--learn-ink);
+}
+
+.hub-hero-copy p {
+  margin: 0;
+  font-size: 14.5px;
+  color: var(--learn-muted);
+  max-width: 660px;
+}
+
+.hub-primary-cta {
+  min-height: 46px;
+  padding: 0 22px;
+  font-size: 14.5px;
+  white-space: nowrap;
+}
+
+/* 2. 双标签切换条 */
+.hub-tabs-bar {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
   background: rgba(36, 49, 47, 0.06);
+}
+
+.hub-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: transparent;
   color: var(--learn-muted);
-  font-weight: 700;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: all 0.16s ease;
 }
 
-.step-info small {
-  display: block;
-  font-size: 12px;
-  color: var(--learn-muted);
-  margin-top: 2px;
+.hub-tab-btn.active {
+  background: #ffffff;
+  color: var(--learn-primary-dark);
+  box-shadow: 0 4px 12px rgba(36, 49, 47, 0.08);
 }
 
-.step-status-chip {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--learn-muted);
+.tab-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--learn-green-soft);
+  color: var(--learn-primary-dark);
+  font-size: 11.5px;
+  font-weight: 800;
 }
 
-.step-node-item.is-done .step-status-chip {
-  color: #059669;
+/* 3. Tab 1: 简洁双栏主线 */
+.mission-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.95fr;
+  gap: 18px;
+  align-items: start;
 }
 
-.step-node-item.is-current .step-status-chip {
-  color: var(--learn-primary);
-}
-
-/* 轨道 B Boss 档案 */
-.boss-dossier-box {
+.mission-panel {
+  padding: 24px;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-.boss-profile-head {
+.panel-head {
   display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
-.boss-avatar-badge {
-  font-size: 38px;
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: #ffffff;
+.panel-kicker {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--learn-primary);
+  margin-bottom: 2px;
+}
+
+.panel-kicker.is-boss {
+  color: #b45309;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.panel-progress-text {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--learn-muted);
+}
+
+.steps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.step-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fbfbf8;
   border: 1px solid var(--learn-line);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.step-row:hover {
+  border-color: var(--learn-primary);
+  transform: translateX(3px);
+}
+
+.step-row.is-done {
+  background: #f5fbf8;
+  border-color: rgba(31, 138, 112, 0.25);
+}
+
+.step-row.is-current {
+  background: #ffffff;
+  border: 1.5px solid var(--learn-primary);
+  box-shadow: 0 6px 16px rgba(31, 138, 112, 0.1);
+}
+
+.step-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(36, 49, 47, 0.08);
+  color: var(--learn-muted);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--learn-shadow-soft);
+  font-size: 13px;
+  font-weight: 800;
 }
 
-.boss-profile-copy h4 {
-  margin: 0;
-  font-size: 18px;
+.step-row.is-done .step-badge {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.step-row.is-current .step-badge {
+  background: var(--learn-primary);
+  color: #ffffff;
+}
+
+.step-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.step-copy strong {
+  font-size: 14.5px;
   color: var(--learn-ink);
 }
 
-.boss-role-tag {
-  font-size: 13px;
+.step-copy small {
+  font-size: 12.5px;
   color: var(--learn-muted);
-  font-weight: 600;
 }
 
-.boss-quote {
-  margin: 0;
-  padding: 12px 16px;
-  border-left: 3px solid var(--learn-accent);
-  background: #ffffff;
-  border-radius: 0 10px 10px 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: #475569;
-  font-style: italic;
+.step-state {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--learn-muted);
 }
 
-.boss-status-banner {
+.step-row.is-done .step-state {
+  color: #059669;
+}
+
+.step-row.is-current .step-state {
+  color: var(--learn-primary);
+}
+
+/* Boss 栏 */
+.boss-avatar-chip {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #fff8e6;
+  border: 1px solid rgba(240, 164, 58, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+}
+
+.boss-role-desc {
+  margin: -6px 0 0;
+  font-size: 13.5px;
+  color: var(--learn-muted);
+}
+
+.boss-status-card {
   padding: 14px 16px;
-  border-radius: 12px;
-  background: #ffffff;
+  border-radius: 14px;
+  background: #fbfbf8;
   border: 1px dashed var(--learn-line);
 }
 
-.boss-status-banner.is-completed {
+.boss-status-card.is-done {
   background: #fefce8;
   border: 1px solid #fde047;
 }
 
-.boss-status-banner.is-exempt {
+.boss-status-card.is-exempt {
   background: #f8fafc;
   border: 1px solid #cbd5e1;
 }
 
-.boss-status-banner strong {
+.boss-status-card strong {
   display: block;
   font-size: 14px;
   color: var(--learn-ink);
   margin-bottom: 4px;
 }
 
-.boss-status-banner p {
+.boss-status-card p {
   margin: 0;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--learn-muted);
   line-height: 1.5;
 }
 
-.boss-actions-row {
+.boss-cta-stack {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.boss-battle-btn {
+.boss-btn {
   width: 100%;
 }
 
-.boss-ng-btn {
-  width: 100%;
-  font-size: 13px;
+.boss-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
 }
 
-.boss-history-link-btn {
-  width: 100%;
-  padding: 9px 14px;
-  border-radius: 999px;
-  background: rgba(36, 49, 47, 0.05);
-  border: 1px dashed rgba(36, 49, 47, 0.22);
-  color: var(--learn-ink);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.18s ease;
-}
-
-.boss-history-link-btn:hover {
-  background: var(--learn-green-soft);
-  border-color: var(--learn-primary);
-  color: var(--learn-primary-dark);
-}
-
-.roleplay-history-section {
-  padding: 28px 34px;
-  background: #ffffff;
-  border-radius: var(--learn-radius-lg);
-  border: 1px solid rgba(31, 138, 112, 0.16);
-  scroll-margin-top: 84px;
-}
-
-.history-heading-row {
-  margin-bottom: 18px;
-}
-
-/* ================= 3. 场景任务库档案矩阵 ================= */
-.scenario-library-section {
-  margin-top: 12px;
-}
-
-.section-heading-row {
-  margin-bottom: 20px;
-}
-
-.section-heading-row h2 {
-  margin: 6px 0 4px;
-  font-size: 26px;
-  color: var(--learn-ink);
-}
-
-.section-heading-tip {
-  margin: 0;
-  font-size: 14px;
-  color: var(--learn-muted);
-}
-
-.scenario-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
-  gap: 20px;
-}
-
-.scenario-card {
-  padding: 28px;
-  background: #ffffff;
-  border-radius: var(--learn-radius-lg);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  cursor: pointer;
-  border: 2px solid transparent;
-  transition: all 0.22s ease;
-}
-
-.scenario-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--learn-shadow);
-  border-color: rgba(31, 138, 112, 0.3);
-}
-
-.scenario-card.is-active {
-  border-color: var(--learn-primary);
-  background: linear-gradient(180deg, #f7fdfb 0%, #ffffff 100%);
-}
-
-.scenario-card-top {
+.history-jump-link {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 12px;
-}
-
-.scenario-tag-cluster {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.category-pill {
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: rgba(36, 49, 47, 0.08);
-  color: var(--learn-ink);
-  font-weight: 700;
-}
-
-.current-pill {
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: var(--learn-green-soft);
-  color: var(--learn-primary-dark);
-  font-weight: 800;
-}
-
-.privilege-pill {
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #1e293b;
-  color: #fbbf24;
-  font-weight: 800;
-}
-
-.star-pill {
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  background: #fef3c7;
-  color: #b45309;
-  font-weight: 800;
-}
-
-.scene-id-badge {
-  font-size: 20px;
-  font-weight: 900;
-  color: rgba(36, 49, 47, 0.2);
-}
-
-.scenario-title {
-  margin: 0 0 8px;
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--learn-ink);
-}
-
-.scenario-desc {
-  margin: 0 0 16px;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--learn-muted);
-}
-
-.scenario-npc-row {
-  display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: #f8fafc;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(31, 138, 112, 0.06);
+  color: var(--learn-primary-dark);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+
+.history-jump-link:hover {
+  background: var(--learn-green-soft);
+}
+
+/* 4. Tab 2: 历史记录面板 */
+.history-panel-wrap {
+  padding: 24px 28px;
+  background: #fffdf7;
+}
+
+.history-panel-head {
   margin-bottom: 16px;
 }
 
-.npc-avatar {
-  font-size: 24px;
-}
-
-.npc-meta strong {
-  display: block;
-  font-size: 13px;
-  color: var(--learn-ink);
-}
-
-.npc-meta small {
-  font-size: 11px;
-  color: var(--learn-muted);
-}
-
-.scenario-words-preview {
-  margin-bottom: 18px;
-}
-
-.words-label {
-  display: block;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--learn-muted);
-  margin-bottom: 6px;
-}
-
-.words-pill-list {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.vocab-chip {
-  font-size: 11px;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: #f1f5f9;
-  color: #334155;
-  font-weight: 600;
-}
-
-.vocab-chip.more {
-  background: transparent;
-  color: var(--learn-muted);
-}
-
-.scenario-card-progress {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-}
-
-.progress-bar-bg {
-  flex: 1;
-  height: 6px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  overflow: hidden;
-}
-
-.progress-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: var(--learn-primary);
-  transition: width 0.3s ease;
-}
-
-.progress-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--learn-muted);
-  white-space: nowrap;
-}
-
-.scenario-card-actions {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr;
-  gap: 10px;
-}
-
-/* ================= 4. 双轨合一解析卡 ================= */
-.gameplay-philosophy-deck {
-  padding: 36px 40px;
-  background: #ffffff;
-  border-radius: var(--learn-radius-lg);
-}
-
-.philosophy-header {
-  margin-bottom: 28px;
-}
-
-.philosophy-header h2 {
-  margin: 8px 0 6px;
-  font-size: 26px;
-  color: var(--learn-ink);
-}
-
-.philosophy-header p {
-  margin: 0;
-  font-size: 15px;
-  color: var(--learn-muted);
-}
-
-.philosophy-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 24px;
-}
-
-.philosophy-card {
-  padding: 24px;
-  border-radius: var(--learn-radius-md);
-  background: #fafaf7;
-  border: 1px solid var(--learn-line);
-}
-
-.phil-num {
-  font-size: 28px;
-  font-weight: 900;
-  color: var(--learn-primary);
-  margin-bottom: 8px;
-  opacity: 0.85;
-}
-
-.philosophy-card h3 {
-  margin: 0 0 8px;
-  font-size: 18px;
-  color: var(--learn-ink);
-}
-
-.philosophy-card p {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--learn-muted);
-}
-
-.philosophy-card code {
-  background: rgba(36, 49, 47, 0.08);
-  padding: 2px 5px;
-  border-radius: 4px;
-  font-family: monospace;
-}
-
-/* ================= 5. 复盘横幅 ================= */
-.review-bridge-banner {
-  padding: 24px 32px;
-  background: linear-gradient(135deg, #1f2937 0%, #111827 100%);
-  color: #ffffff;
-  border-radius: var(--learn-radius-lg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.bridge-copy {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.bridge-icon {
-  font-size: 32px;
-}
-
-.bridge-copy h3 {
+.history-panel-head h2 {
   margin: 0 0 4px;
-  font-size: 18px;
-  color: #ffffff;
+  font-size: 20px;
+  font-weight: 900;
 }
 
-.bridge-copy p {
+.history-panel-head p {
   margin: 0;
   font-size: 13.5px;
-  color: #94a3b8;
+  color: var(--learn-muted);
 }
 
-.bridge-cta-btn {
-  background: #ffffff;
-  color: #111827;
-  box-shadow: none;
-  white-space: nowrap;
-}
-
-.bridge-cta-btn:hover {
-  background: #f8fafc;
-  color: #000000;
-}
-
-/* 响应式适配 */
-@media (max-width: 960px) {
-  .hub-hero {
+@media (max-width: 860px) {
+  .mission-grid {
     grid-template-columns: 1fr;
   }
-
-  .dual-track-container {
-    grid-template-columns: 1fr;
-  }
-
-  .review-bridge-banner {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }
 
-@media (max-width: 640px) {
-  .hero-main-card {
-    padding: 24px 20px;
+@media (max-width: 600px) {
+  .hub-header-card,
+  .mission-panel,
+  .history-panel-wrap {
+    padding: 18px 16px;
   }
-
-  .active-mission-deck {
-    padding: 20px 16px;
+  .hub-tabs-bar {
+    width: 100%;
   }
-
-  .scenario-card-actions {
-    grid-template-columns: 1fr;
+  .hub-tab-btn {
+    flex: 1;
+    justify-content: center;
   }
 }
 </style>

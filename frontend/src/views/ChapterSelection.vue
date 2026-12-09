@@ -119,21 +119,6 @@
             <span v-for="word in chapter.vocabulary" :key="word">{{ word }}</span>
           </div>
 
-          <div class="step-chain" aria-label="五关训练进度">
-            <div
-              v-for="(step, index) in levelSteps"
-              :key="step.key"
-              class="step-node"
-              :class="getStepClass(chapter.id, step.key, index)"
-            >
-              <span class="step-number">{{ index + 1 }}</span>
-              <div>
-                <strong>{{ step.name }}</strong>
-                <small>{{ step.description }}</small>
-              </div>
-            </div>
-          </div>
-
           <div class="story-unlock" :class="{ unlocked: isChapterCompleted(chapter.id) }">
             <div>
               <span>{{ isHotelPrivilegeExempted(chapter.id) ? '黑金免修已激活' : (isChapterCompleted(chapter.id) ? '剧情已解锁' : '剧情挑战') }}</span>
@@ -303,11 +288,13 @@ const getAvgStars = (chapterId) => {
 
 const getChapterProgress = (chapterId) => {
   const chapterProgress = getChapterData(chapterId)
+  if (chapterProgress.privilegeExempted) return levelSteps.length
   return levelSteps.reduce((count, step) => count + (chapterProgress[step.key] ? 1 : 0), 0)
 }
 
 const isLevelCompleted = (chapterId, key) => {
-  return Boolean(getChapterData(chapterId)[key])
+  const chapterProgress = getChapterData(chapterId)
+  return Boolean(chapterProgress[key] || chapterProgress.privilegeExempted)
 }
 
 const isChapterCompleted = (chapterId) => {
@@ -317,15 +304,6 @@ const isChapterCompleted = (chapterId) => {
 const getNextStep = (chapterId) => {
   const nextStep = levelSteps.find((step) => !isLevelCompleted(chapterId, step.key))
   return nextStep || { key: 'story', name: '角色剧情', description: '进入实战挑战' }
-}
-
-const getStepClass = (chapterId, key, index) => {
-  const nextStep = getNextStep(chapterId)
-  return {
-    done: isLevelCompleted(chapterId, key),
-    current: nextStep.key === key,
-    locked: !isLevelCompleted(chapterId, key) && levelSteps.findIndex((step) => step.key === nextStep.key) < index
-  }
 }
 
 const selectChapter = async (chapterId) => {
@@ -655,66 +633,6 @@ onMounted(fetchUserInfo)
   color: #8a5a07;
   font-size: 13px;
   font-weight: 800;
-}
-
-.step-chain {
-  display: grid;
-  gap: 10px;
-}
-
-.step-node {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding: 12px;
-  border: 1px solid var(--learn-line);
-  border-radius: 18px;
-  background: #fff;
-  opacity: 0.72;
-}
-
-.step-node.done {
-  opacity: 1;
-  background: var(--learn-green-soft);
-}
-
-.step-node.current {
-  opacity: 1;
-  border-color: rgba(31, 138, 112, 0.32);
-  box-shadow: 0 10px 24px rgba(31, 138, 112, 0.1);
-}
-
-.step-node.locked {
-  opacity: 0.5;
-}
-
-.step-number {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 14px;
-  background: var(--learn-ink);
-  color: #fff;
-  font-weight: 900;
-}
-
-.step-node.done .step-number {
-  background: var(--learn-primary);
-}
-
-.step-node.current .step-number {
-  background: var(--learn-accent);
-}
-
-.step-node strong,
-.step-node small {
-  display: block;
-}
-
-.step-node small {
-  color: var(--learn-muted);
 }
 
 .story-unlock {

@@ -11,25 +11,26 @@
     </div>
 
     <template v-else>
-      <!-- 顶部战绩统计概览 -->
-      <div class="history-stats-row">
-        <div class="hstat-card">
-          <span class="hstat-label">累计对局</span>
-          <strong class="hstat-val">{{ stats.totalRuns }} <small>场</small></strong>
+      <!-- 顶部战绩精简概览条 -->
+      <div class="history-summary-strip">
+        <div class="hs-item">
+          <span>累计对局</span>
+          <strong>{{ stats.totalRuns }} 场</strong>
         </div>
-        <div class="hstat-card">
-          <span class="hstat-label">已结案通关</span>
-          <strong class="hstat-val">{{ stats.completedRuns }} <small>场</small></strong>
+        <div class="hs-divider" aria-hidden="true"></div>
+        <div class="hs-item">
+          <span>已结案</span>
+          <strong>{{ stats.completedRuns }} 场</strong>
         </div>
-        <div class="hstat-card">
-          <span class="hstat-label">历史最高分</span>
-          <strong class="hstat-val is-emerald">
-            {{ stats.bestScore }} <small>/ 100 · ⭐ {{ stats.bestStars }}</small>
-          </strong>
+        <div class="hs-divider" aria-hidden="true"></div>
+        <div class="hs-item">
+          <span>最高得分</span>
+          <strong class="is-emerald">{{ stats.bestScore }}/100 · ⭐ {{ stats.bestStars }}</strong>
         </div>
-        <div class="hstat-card is-gold">
-          <span class="hstat-label">黑金盲听认证</span>
-          <strong class="hstat-val">🎧 {{ stats.blackGoldCount }} <small>次</small></strong>
+        <div class="hs-divider" aria-hidden="true"></div>
+        <div class="hs-item">
+          <span>黑金认证</span>
+          <strong class="is-gold">🎧 {{ stats.blackGoldCount }} 次</strong>
         </div>
       </div>
 
@@ -112,15 +113,14 @@
         >
           <div class="hrc-top">
             <div class="hrc-badges">
-              <span class="badge-chapter">{{ chapterLabel(item.chapter) }}</span>
               <span class="badge-mode" :class="item.runMode">
                 {{ item.runMode === 'ng_plus' ? '📞 二周目·盲听' : '👔 一周目·面谈' }}
               </span>
-              <span class="badge-status" :class="item.status">
-                {{ statusText(item.status) }}
-              </span>
               <span v-if="item.settlement?.prestigeTier" class="badge-prestige" :class="'tier-' + item.settlement.prestigeTier">
                 {{ item.settlement.prestigeLabel || item.settlement.prestigeTier }}
+              </span>
+              <span v-else class="badge-status" :class="item.status">
+                {{ statusText(item.status) }}
               </span>
             </div>
             <span class="hrc-time">{{ formatDate(item.completedAt || item.startedAt || item.createdAt) }}</span>
@@ -133,15 +133,14 @@
                 {{ item.settlement.title }}
               </p>
               <p v-else class="hrc-outcome-title is-muted">
-                已交涉 {{ item.round || 0 }}/3 回合 · 核验事实 {{ item.factsVerified?.length || 0 }} 项
-              </p>
-
-              <p v-if="item.activeTwist?.title" class="hrc-twist-line">
-                ⚡ {{ item.activeTwist.title }}
+                进行至第 {{ item.round || 0 }}/3 回合 · 已核验 {{ item.factsVerified?.length || 0 }} 项事实
               </p>
 
               <p v-if="item.settlement?.oneKeyTakeaway?.nativeSentence" class="hrc-takeaway">
-                🎯 “{{ item.settlement.oneKeyTakeaway.nativeSentence }}”
+                “{{ item.settlement.oneKeyTakeaway.nativeSentence }}”
+              </p>
+              <p v-else-if="item.activeTwist?.title" class="hrc-twist-line">
+                ⚡ {{ item.activeTwist.title }}
               </p>
             </div>
 
@@ -161,18 +160,16 @@
 
           <div class="hrc-footer">
             <div class="hrc-meta-chips">
-              <span v-for="w in (item.allWeaponsHit || []).slice(0, 3)" :key="w" class="mini-weapon-chip">
-                {{ w }}
-              </span>
-              <span v-if="(item.allWeaponsHit || []).length > 3" class="mini-weapon-chip more">
-                +{{ item.allWeaponsHit.length - 3 }}
-              </span>
+              <span class="badge-chapter">{{ chapterLabel(item.chapter) }}</span>
               <span v-if="item.syncedWords && item.syncedWords.length > 0" class="mini-synced-chip">
                 ✅ 已同步 {{ item.syncedWords.length }} 词
               </span>
+              <span v-else-if="(item.allWeaponsHit || []).length > 0" class="mini-weapon-chip">
+                命中 {{ item.allWeaponsHit.length }} 个表达
+              </span>
             </div>
 
-            <span class="hrc-open-link">查看回放与账单 →</span>
+            <span class="hrc-open-link">查看回放 →</span>
           </div>
         </article>
       </div>
@@ -389,56 +386,48 @@ defineExpose({
   gap: 16px;
 }
 
-.history-stats-row {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.history-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
-}
-
-.hstat-card {
-  padding: 14px 16px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
   border-radius: 16px;
   background: #ffffff;
   border: 1px solid rgba(36, 49, 47, 0.1);
+}
+
+.hs-item {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
 }
 
-.hstat-card.is-gold {
-  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-  color: #fcd34d;
-  border-color: rgba(245, 158, 11, 0.5);
-}
-
-.hstat-label {
-  font-size: 12px;
-  font-weight: 700;
+.hs-item span {
   color: #69736f;
+  font-weight: 700;
 }
 
-.hstat-card.is-gold .hstat-label {
-  color: #cbd5e1;
-}
-
-.hstat-val {
-  font-size: 22px;
+.hs-item strong {
+  font-size: 16px;
   font-weight: 900;
   color: #24312f;
 }
 
-.hstat-card.is-gold .hstat-val {
-  color: #fcd34d;
-}
-
-.hstat-val.is-emerald {
+.hs-item strong.is-emerald {
   color: #11614f;
 }
 
-.hstat-val small {
-  font-size: 12.5px;
-  font-weight: 600;
-  opacity: 0.78;
+.hs-item strong.is-gold {
+  color: #b45309;
+}
+
+.hs-divider {
+  width: 1px;
+  height: 18px;
+  background: rgba(36, 49, 47, 0.1);
 }
 
 .history-filter-bar {
@@ -815,8 +804,8 @@ defineExpose({
 }
 
 @media (max-width: 820px) {
-  .history-stats-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .hs-divider {
+    display: none;
   }
   .history-cards-list {
     grid-template-columns: 1fr;
