@@ -6,6 +6,7 @@ const fs = require('fs');
 const User = require('../modules/User');
 const { logger, logApiError, logUserAction } = require('../utils/logger');
 const verificationCodeService = require('../services/verificationCodeService');
+const passwordResetService = require('../services/passwordResetService');
 const router = express.Router();
 
 // 配置头像上传
@@ -97,19 +98,23 @@ router.post('/forgot-password', async (req, res) => {
             return res.json({ code: 400, message: verifyResult.message });
         }
 
-        // 生成一个简单的token（在实际项目中应该使用JWT等安全方式）
-        const token = Buffer.from(contact + ':' + Date.now()).toString('base64');
+        // 验证码通过后才签发一次性重置凭证。
+        // 数据库只保存 token 哈希，明文 token 只返回给本次请求的客户端。
+        // 同一用户再次申请时，旧凭证会被自动作废。
+        const issued = await passwordResetService.issueResetToken(user, contact);
 
         logUserAction(req, 'VERIFY_CODE_FORGOT_PASSWORD', { contact });
         logger.info(`用户 ${contact} 验证验证码成功，准备重置密码`);
 
-        // 返回重置密码页面链接
+        // 返回重置密码页面链接；真正的改密请求必须带上 data.token。
         return res.json({
             code: 200,
             message: '验证成功，请设置新密码',
             data: {
-                resetUrl: `/auth/reset-password?token=${token}`,
-                contact: contact
+                token: issued.token,
+                expiresIn: issued.expiresIn,
+                resetUrl: `/reset-password?token=${issued.token}&contact=${encodeURIComponent(contact)}`,
+                contact
             }
         });
     } catch (error) {
@@ -145,12 +150,20 @@ router.post('/forgot-password-verify', async (req, res) => {
             return res.json({ code: 400, message: verifyResult.message });
         }
 
+        // 这个接口是 Vue 前端实际使用的，校验通过后同样签发一次性凭证。
+        const issued = await passwordResetService.issueResetToken(user, contact);
+
         logUserAction(req, 'VERIFY_CODE_FORGOT_PASSWORD', { contact });
         logger.info(`用户 ${contact} 验证验证码成功，准备重置密码`);
 
         return res.json({
             code: 200,
-            message: '验证成功，请设置新密码'
+            message: '验证成功，请设置新密码',
+            data: {
+                token: issued.token,
+                expiresIn: issued.expiresIn,
+                contact
+            }
         });
     } catch (error) {
         logApiError(req, error, 500);
@@ -158,37 +171,41 @@ router.post('/forgot-password-verify', async (req, res) => {
     }
 });
 
-// 重置密码 - 实际更新密码
+// 重置密码 - 必须携带验证码校验通过后签发的一次性 token。
 router.post('/reset-password', async (req, res) => {
     try {
-        const { contact, password, confirmPassword } = req.body;
+        const { contact, token, password, confirmPassword } = req.body || {};
 
-        if (!contact || !password || !confirmPassword) {
-            return res.json({ code: 400, message: '邮箱、密码和确认密码不能为空' });
+        // 没有 token 直接拒绝：这是修复“知道邮箱就能改密”的关键。
+        if (typeof token !== 'string' || !token.trim()) {
+            return res.json({ code: 400, message: '重置链接无效或已过期，请重新获取验证码' });
         }
 
+        if (!password || !confirmPassword) {
+            return res.json({ code: 400, message: '密码和确认密码不能为空' });
+        }
         if (password.length < 6) {
             return res.json({ code: 400, message: '密码长度不能少于6位' });
         }
-
         if (password !== confirmPassword) {
             return res.json({ code: 400, message: '两次密码输入不一致' });
         }
 
-        // 验证邮箱格式
-        if (!contact.includes('@')) {
-            return res.json({ code: 400, message: '邮箱格式不正确' });
+        // 先只读取凭证做校验，不立即消费：
+        // 如果新密码和旧密码相同，用户还能用同一个 token 重试，不必重新收验证码。
+        const record = await passwordResetService.findValidResetToken(token, contact);
+        if (!record) {
+            return res.json({ code: 400, message: '重置链接无效或已过期，请重新获取验证码' });
         }
 
-        // 查找用户
-        const user = await User.findOne({ email: contact });
-
+        const user = await User.findById(record.userId);
         if (!user) {
-            return res.json({ code: 400, message: '该邮箱未注册' });
+            // 账号已被删除：顺手清掉凭证，避免留下孤立的有效 token。
+            await passwordResetService.revokeResetTokens(record.userId);
+            return res.json({ code: 400, message: '重置链接无效或已过期，请重新获取验证码' });
         }
 
-        // 检查新密码是否和旧密码相同。
-        // 历史数据里可能是明文密码，直接 bcrypt.compare 会抛错，所以先判断格式。
+        // 检查新密码是否和旧密码相同（兼容历史明文密码）。
         const isSamePassword = isBcryptHash(user.password)
             ? await bcrypt.compare(password, user.password)
             : password === user.password;
@@ -196,9 +213,13 @@ router.post('/reset-password', async (req, res) => {
             return res.json({ code: 400, message: '新密码不能与旧密码相同' });
         }
 
-        // 更新密码并提升 authVersion：
-        // requireAuth 每次都会比较 session 里的版本和数据库里的版本，
-        // 版本一变，所有旧会话（包括其他设备）会在下一次请求时被强制退出。
+        // 原子消费 token：并发请求中只有一个能成功，防止同一个链接被重复使用。
+        const consumed = await passwordResetService.consumeResetToken(token, contact);
+        if (!consumed) {
+            return res.json({ code: 400, message: '重置链接无效或已过期，请重新获取验证码' });
+        }
+
+        // 更新密码并提升 authVersion：所有已登录会话会在下一次请求时失效。
         user.password = await bcrypt.hash(password, SALT_ROUNDS);
         user.authVersion = (user.authVersion || 0) + 1;
         // 重置锁定状态，避免用户刚重置完密码却还处在登录锁定期。
@@ -206,8 +227,14 @@ router.post('/reset-password', async (req, res) => {
         user.lockUntil = null;
         await user.save();
 
-        logUserAction(req, 'RESET_PASSWORD_SUCCESS', { contact });
-        logger.info(`用户 ${contact} 重置密码成功`);
+        // 一个 token 只能用一次；同时清掉该用户其他未使用的重置凭证。
+        await passwordResetService.revokeResetTokens(user._id);
+
+        logUserAction(req, 'RESET_PASSWORD_SUCCESS', {
+            contact: record.contact || contact,
+            userId: user._id
+        });
+        logger.info(`用户 ${user.email || user.username} 重置密码成功`);
 
         return res.json({ code: 200, message: '密码重置成功' });
     } catch (error) {
@@ -301,15 +328,17 @@ router.get('/reset-password', (req, res) => {
                     }
 
                     try {
-                        // 直接调用重置密码API
-                        const resetResponse = await fetch('/auth/reset-password', {
+                        // 页面地址是 /api/auth/reset-password?token=...，
+                        // 这里把 query 里的 token 和两次密码一起提交给 POST 接口。
+                        const resetResponse = await fetch('/api/auth/reset-password', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json'
                             },
                             body: JSON.stringify({
                                 token: token,
-                                newPassword: newPassword
+                                password: newPassword,
+                                confirmPassword: confirmPassword
                             })
                         });
 

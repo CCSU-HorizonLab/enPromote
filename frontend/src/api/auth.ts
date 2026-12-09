@@ -169,6 +169,8 @@ interface ForgotPasswordData {
 interface ForgotPasswordResetData {
     contact: string;
     type: 'email';
+    // 验证码校验通过后由后端签发的一次性凭证，重置接口必须携带。
+    token: string;
     password: string;
     confirmPassword: string;
 }
