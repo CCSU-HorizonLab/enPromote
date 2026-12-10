@@ -9,6 +9,7 @@
       <div class="heading-actions">
         <router-link class="back-link" to="/admin">用户管理</router-link>
         <router-link class="back-link" to="/admin/logs">系统日志</router-link>
+        <router-link class="back-link" to="/admin/ai-config">AI 配置</router-link>
       </div>
     </section>
 
@@ -100,7 +101,8 @@ const pageSize = 20
 // 目前后端会写入的敏感动作；新增动作时在这里补一项即可。
 const actionOptions = [
   { value: 'ADMIN_UPDATE_USER_STATUS', label: '修改账号状态' },
-  { value: 'CLEAN_OLD_LOGS', label: '清理日志' }
+  { value: 'CLEAN_OLD_LOGS', label: '清理日志' },
+  { value: 'ADMIN_UPDATE_AI_CONFIG', label: '更新 AI 配置' }
 ]
 // *Draft 是输入框里的值，*Applied 是真正提交给接口的值。
 // 分开保存是为了让用户输入过程中不会自动触发查询，只有点“查询”才生效。
@@ -175,6 +177,7 @@ function actionLabel(value: string): string {
 function targetText(log: AdminAuditLog): string {
   if (log.targetType === 'user') return `用户 ${log.targetId || '—'}`
   if (log.targetType === 'log') return '系统日志'
+  if (log.targetType === 'ai_config') return 'AI 配置'
   return log.targetType || '—'
 }
 
@@ -189,6 +192,26 @@ function detailText(log: AdminAuditLog): string {
   if (log.action === 'CLEAN_OLD_LOGS') {
     if (details.daysToKeep !== undefined) parts.push(`保留 ${details.daysToKeep} 天`)
     if (details.totalRemoved !== undefined) parts.push(`删除 ${details.totalRemoved} 条`)
+  }
+  if (log.action === 'ADMIN_UPDATE_AI_CONFIG') {
+    if (details.defaultModelId) parts.push(`默认模型：${String(details.defaultModelId)}`)
+    if (details.avgTextModelId) parts.push(`AVG 模型：${String(details.avgTextModelId)}`)
+
+    // 后端只记录脱敏字段：Key 是否更新/清除，以及 baseUrl 等非敏感配置。
+    const providers = details.providers as
+      | Record<string, { apiKeyUpdated?: boolean; apiKeyCleared?: boolean; baseUrl?: string; defaultModel?: string }>
+      | undefined
+    if (providers) {
+      const keyChanges: string[] = []
+      const configChanges: string[] = []
+      for (const [id, provider] of Object.entries(providers)) {
+        if (provider?.apiKeyCleared) keyChanges.push(`${id}(清除)`)
+        else if (provider?.apiKeyUpdated) keyChanges.push(id)
+        if (provider?.baseUrl !== undefined || provider?.defaultModel !== undefined) configChanges.push(id)
+      }
+      if (keyChanges.length) parts.push(`Key 变更：${keyChanges.join('、')}`)
+      if (configChanges.length) parts.push(`配置变更：${configChanges.join('、')}`)
+    }
   }
   return parts.length ? parts.join('；') : '—'
 }

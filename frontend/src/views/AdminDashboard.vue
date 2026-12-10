@@ -11,6 +11,7 @@
       <div class="heading-actions">
         <router-link class="back-link" to="/admin/logs">查看日志</router-link>
         <router-link class="back-link" to="/admin/audit">审计日志</router-link>
+        <router-link class="back-link" to="/admin/ai-config">AI 配置</router-link>
         <router-link class="back-link" to="/">返回学习平台</router-link>
       </div>
     </section>

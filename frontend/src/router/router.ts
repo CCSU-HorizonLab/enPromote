@@ -85,6 +85,13 @@ const router = createRouter({
             component: () => import('../views/AdminAuditLogs.vue'),
             meta: { requiresAuth: true, requiresManagementAccess: true }
         },
+        {
+            // AI 配置：admin 可编辑，manager 只读（后端 PUT 仅 admin 可调用）。
+            path: '/admin/ai-config',
+            name: 'AdminAiConfig',
+            component: () => import('../views/AdminAiConfig.vue'),
+            meta: { requiresAuth: true, requiresManagementAccess: true }
+        },
 
         // 剧情模式与角色实战路由（/story 已合并入 /adventure-story）
         {
