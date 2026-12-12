@@ -1,16 +1,64 @@
 const express = require('express');
 const mongoose = require('mongoose');
+const bcrypt = require('bcrypt');
 const User = require('../modules/User');
 const AdminAuditLog = require('../modules/AdminAuditLog');
+const CmsChapter = require('../modules/CmsChapter');
+const CmsScenario = require('../modules/CmsScenario');
+const Word = require('../modules/Word');
+const cmsContentService = require('../services/cmsContentService');
+const adminCmsRouter = require('./adminCms');
 const { requireAdmin, requireAdminOrManager } = require('../middleware/auth');
 const { logger, logApiError, logUserAction } = require('../utils/logger');
 const { recordAuditLog } = require('../utils/auditLog');
 const { getAdminAiConfig, updateAdminAiConfig, AiConfigError } = require('../services/aiGateway');
 
 const router = express.Router();
+const SALT_ROUNDS = 10;
+const USER_ROLES = ['user', 'admin', 'manager'];
+const USER_STATUSES = ['active', 'disabled', 'pending'];
+const EMAIL_REGEX = /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/;
+const PHONE_REGEX = /^1[3-9]\d{9}$/;
+
 // 使用字段白名单返回用户信息，避免把密码等凭据带到管理端。
 const listFields = 'username email phone role status avatar isVerified createdAt createTime totalWords currentChapter cet4.todayStudiedWords cet4.streakDays cet4.learnedWords';
 const detailFields = `${listFields} updatedAt chapters`;
+
+function normalizeOptionalField(value) {
+    if (value === undefined || value === null) return undefined;
+    const trimmed = String(value).trim();
+    return trimmed ? trimmed : undefined;
+}
+
+function createDefaultChapterProgress() {
+    return {
+        level: 1,
+        score: 0,
+        completedWords: 0,
+        wordP: false,
+        spellP: false,
+        listenP: false,
+        customsP: false,
+        coverP: false,
+        avgStars: 0,
+        avgScore: 0,
+        avgPrestigeTier: '',
+        avgCompletedAt: null,
+        privilegeExempted: false
+    };
+}
+
+function serializeAdminUserDetail(userDoc) {
+    const plain = userDoc && typeof userDoc.toObject === 'function'
+        ? userDoc.toObject({ flattenMaps: true })
+        : userDoc;
+    if (!plain) return plain;
+    if (plain.chapters instanceof Map) {
+        plain.chapters = Object.fromEntries(plain.chapters.entries());
+    }
+    const { password, failedLoginAttempts, lockUntil, authVersion, ...safe } = plain;
+    return withLegacyDefaults(safe);
+}
 
 // 早期用户文档没有 role/status，Mongoose 默认值不会补到已有记录上。
 // 管理端统一按模型默认值展示，避免出现角色/状态空白或“正常账号”少算。
@@ -26,6 +74,7 @@ function withLegacyDefaults(user) {
 
 // 用户查看接口允许 admin 和 manager；具体写操作再单独加更严格的权限。
 router.use(requireAdminOrManager);
+router.use('/cms', adminCmsRouter);
 
 router.get('/users', async (req, res) => {
     try {
@@ -33,18 +82,48 @@ router.get('/users', async (req, res) => {
         const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
         const pageSize = Math.min(Math.max(Number.parseInt(req.query.pageSize, 10) || 20, 1), 100);
         const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
-        const filter = {};
+        const roleFilter = typeof req.query.role === 'string' ? req.query.role.trim() : '';
+        const statusFilter = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+        const andClauses = [];
 
         if (search) {
             // 把输入当作普通文本，而不是正则表达式，避免特殊字符改变查询含义。
             const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             const searchPattern = new RegExp(escapedSearch, 'i');
-            filter.$or = [
-                { username: searchPattern },
-                { email: searchPattern },
-                { phone: searchPattern }
-            ];
+            andClauses.push({
+                $or: [
+                    { username: searchPattern },
+                    { email: searchPattern },
+                    { phone: searchPattern }
+                ]
+            });
         }
+
+        if (USER_ROLES.includes(roleFilter)) {
+            if (roleFilter === 'user') {
+                andClauses.push({
+                    $or: [{ role: 'user' }, { role: { $exists: false } }, { role: null }]
+                });
+            } else {
+                andClauses.push({ role: roleFilter });
+            }
+        }
+
+        if (USER_STATUSES.includes(statusFilter)) {
+            if (statusFilter === 'active') {
+                andClauses.push({
+                    $or: [{ status: 'active' }, { status: { $exists: false } }, { status: null }]
+                });
+            } else {
+                andClauses.push({ status: statusFilter });
+            }
+        }
+
+        const filter = andClauses.length === 0
+            ? {}
+            : andClauses.length === 1
+                ? andClauses[0]
+                : { $and: andClauses };
 
         // 总数统计与当前页查询互不依赖，可以并行执行。
         const [total, users] = await Promise.all([
@@ -166,6 +245,25 @@ router.get('/stats', async (req, res) => {
         // facet 在没有匹配数据时会返回空数组，这里把空结果转换成明确的 0。
         const overview = result?.overview?.[0] || {};
         const todayStudy = result?.todayStudy?.[0] || {};
+
+        let publishedChapters = 0;
+        let totalWords = 0;
+        let publishedScenarios = 0;
+        try {
+            await Promise.all([
+                cmsContentService.ensureChaptersSeeded(),
+                cmsContentService.ensureScenariosSeeded(),
+                cmsContentService.ensureSceneWordsSeeded()
+            ]);
+            [publishedChapters, totalWords, publishedScenarios] = await Promise.all([
+                CmsChapter.countDocuments({ status: 'published' }),
+                Word.countDocuments(),
+                CmsScenario.countDocuments({ status: 'published' })
+            ]);
+        } catch (cmsCountError) {
+            logger.warn('统计 CMS 内容数量失败（忽略并回退为 0）:', cmsCountError.message);
+        }
+
         const date = new Date();
         const dateLabel = [
             date.getFullYear(),
@@ -179,7 +277,10 @@ router.get('/stats', async (req, res) => {
             newUsersToday: result?.todayRegistrations?.[0]?.count || 0,
             todayLearners: todayStudy.todayLearners || 0,
             todayLearnedWords: todayStudy.todayLearnedWords || 0,
-            totalLearnedWords: overview.totalLearnedWords || 0
+            totalLearnedWords: overview.totalLearnedWords || 0,
+            publishedChapters,
+            totalWords,
+            publishedScenarios
         };
 
         logUserAction(req, 'ADMIN_VIEW_OVERVIEW', { date: dateLabel });
@@ -404,6 +505,319 @@ router.put('/ai-config', requireAdmin, async (req, res) => {
         logger.error('更新 AI 配置失败:', error);
         logApiError(req, error, 500);
         return res.status(500).json({ code: 500, message: '更新 AI 配置失败' });
+    }
+});
+
+// 新增用户（仅 admin）
+router.post('/users', requireAdmin, async (req, res) => {
+    try {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const username = typeof body.username === 'string' ? body.username.trim() : '';
+        const password = typeof body.password === 'string' ? body.password : '';
+        const role = USER_ROLES.includes(body.role) ? body.role : 'user';
+        const status = USER_STATUSES.includes(body.status) ? body.status : 'active';
+        const email = normalizeOptionalField(body.email);
+        const phone = normalizeOptionalField(body.phone);
+        const currentChapter = typeof body.currentChapter === 'string' && body.currentChapter.trim()
+            ? body.currentChapter.trim().toUpperCase()
+            : 'A';
+        const isVerified = body.isVerified !== undefined ? Boolean(body.isVerified) : true;
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
+
+        if (!username || username.length < 2 || username.length > 32) {
+            return res.status(400).json({ code: 400, message: '用户名长度需在 2 到 32 个字符之间' });
+        }
+        if (!password || password.length < 6) {
+            return res.status(400).json({ code: 400, message: '初始密码长度至少为 6 位' });
+        }
+        if (email && !EMAIL_REGEX.test(email)) {
+            return res.status(400).json({ code: 400, message: '请输入有效的邮箱地址' });
+        }
+        if (phone && !PHONE_REGEX.test(phone)) {
+            return res.status(400).json({ code: 400, message: '请输入有效的手机号码' });
+        }
+
+        const existingByName = await User.findOne({ username }).select('_id').lean();
+        if (existingByName) {
+            return res.status(409).json({ code: 409, message: '用户名已存在' });
+        }
+        if (email) {
+            const existingByEmail = await User.findOne({ email }).select('_id').lean();
+            if (existingByEmail) {
+                return res.status(409).json({ code: 409, message: '该邮箱已被其他账号使用' });
+            }
+        }
+        if (phone) {
+            const existingByPhone = await User.findOne({ phone }).select('_id').lean();
+            if (existingByPhone) {
+                return res.status(409).json({ code: 409, message: '该手机号已被其他账号使用' });
+            }
+        }
+
+        const chapterExists = currentChapter === 'A' || currentChapter === 'B'
+            || Boolean(await cmsContentService.getChapterById(currentChapter, { includeDraft: true }));
+        if (!chapterExists) {
+            return res.status(400).json({ code: 400, message: `章节 ${currentChapter} 不存在` });
+        }
+
+        const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+        const userDoc = new User({
+            username,
+            password: hashedPassword,
+            role,
+            status,
+            ...(email ? { email } : {}),
+            ...(phone ? { phone } : {}),
+            isVerified,
+            currentChapter,
+            'cet4.position': `${currentChapter}:0`
+        });
+        if (!userDoc.chapters.has(currentChapter)) {
+            userDoc.chapters.set(currentChapter, createDefaultChapterProgress());
+        }
+
+        await userDoc.save();
+
+        await recordAuditLog(req, 'ADMIN_CREATE_USER', {
+            targetType: 'user',
+            targetId: userDoc._id,
+            reason,
+            details: {
+                username: userDoc.username,
+                role: userDoc.role,
+                status: userDoc.status,
+                currentChapter: userDoc.currentChapter
+            }
+        });
+
+        const safeUser = serializeAdminUserDetail(userDoc);
+        return res.status(201).json({
+            code: 201,
+            message: '用户创建成功',
+            data: safeUser
+        });
+    } catch (error) {
+        logger.error('管理员创建用户失败:', error);
+        logApiError(req, error, 500);
+        if (error?.code === 11000) {
+            return res.status(409).json({ code: 409, message: '用户名、邮箱或手机号已存在' });
+        }
+        return res.status(500).json({ code: 500, message: '创建用户失败' });
+    }
+});
+
+// 编辑用户信息、角色、密码或章节学习进度（仅 admin）
+router.put('/users/:userId', requireAdmin, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.userId)) {
+            return res.status(400).json({ code: 400, message: '用户ID无效' });
+        }
+
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
+        const isSelf = String(req.authUser.id) === String(req.params.userId);
+
+        const user = await User.findById(req.params.userId);
+        if (!user) {
+            return res.status(404).json({ code: 404, message: '用户不存在' });
+        }
+
+        const previousRole = user.role || 'user';
+        const previousStatus = user.status || 'active';
+        const changes = {};
+
+        if (body.email !== undefined) {
+            const nextEmail = normalizeOptionalField(body.email);
+            if (nextEmail && !EMAIL_REGEX.test(nextEmail)) {
+                return res.status(400).json({ code: 400, message: '请输入有效的邮箱地址' });
+            }
+            if (nextEmail && nextEmail !== user.email) {
+                const duplicateEmail = await User.findOne({ email: nextEmail, _id: { $ne: user._id } }).select('_id').lean();
+                if (duplicateEmail) {
+                    return res.status(409).json({ code: 409, message: '该邮箱已被其他账号使用' });
+                }
+            }
+            user.set('email', nextEmail);
+            changes.emailUpdated = true;
+        }
+
+        if (body.phone !== undefined) {
+            const nextPhone = normalizeOptionalField(body.phone);
+            if (nextPhone && !PHONE_REGEX.test(nextPhone)) {
+                return res.status(400).json({ code: 400, message: '请输入有效的手机号码' });
+            }
+            if (nextPhone && nextPhone !== user.phone) {
+                const duplicatePhone = await User.findOne({ phone: nextPhone, _id: { $ne: user._id } }).select('_id').lean();
+                if (duplicatePhone) {
+                    return res.status(409).json({ code: 409, message: '该手机号已被其他账号使用' });
+                }
+            }
+            user.set('phone', nextPhone);
+            changes.phoneUpdated = true;
+        }
+
+        if (body.role !== undefined && body.role !== previousRole) {
+            if (!USER_ROLES.includes(body.role)) {
+                return res.status(400).json({ code: 400, message: '角色值无效' });
+            }
+            if (isSelf) {
+                return res.status(403).json({ code: 403, message: '不能修改当前登录管理员自己的角色' });
+            }
+            if (previousRole === 'admin' && body.role !== 'admin') {
+                const remainingAdmins = await User.countDocuments({ role: 'admin', _id: { $ne: user._id } });
+                if (remainingAdmins === 0) {
+                    return res.status(403).json({ code: 403, message: '至少保留一名管理员账号，无法降级' });
+                }
+            }
+            user.role = body.role;
+            changes.role = { from: previousRole, to: body.role };
+        }
+
+        if (body.status !== undefined && body.status !== previousStatus) {
+            if (!USER_STATUSES.includes(body.status)) {
+                return res.status(400).json({ code: 400, message: '账号状态无效' });
+            }
+            if (isSelf) {
+                return res.status(403).json({ code: 403, message: '不能修改当前登录管理员自己的状态' });
+            }
+            user.status = body.status;
+            changes.status = { from: previousStatus, to: body.status };
+        }
+
+        if (body.isVerified !== undefined) {
+            user.isVerified = Boolean(body.isVerified);
+            changes.isVerified = user.isVerified;
+        }
+
+        if (typeof body.currentChapter === 'string' && body.currentChapter.trim()) {
+            const nextChapter = body.currentChapter.trim().toUpperCase();
+            const chapterExists = nextChapter === 'A' || nextChapter === 'B'
+                || Boolean(await cmsContentService.getChapterById(nextChapter, { includeDraft: true }));
+            if (!chapterExists) {
+                return res.status(400).json({ code: 400, message: `章节 ${nextChapter} 不存在` });
+            }
+            user.currentChapter = nextChapter;
+            if (!user.chapters) {
+                user.chapters = new Map();
+            }
+            if (!user.chapters.has(nextChapter)) {
+                user.chapters.set(nextChapter, createDefaultChapterProgress());
+            }
+            changes.currentChapter = nextChapter;
+        }
+
+        if (typeof body.newPassword === 'string' && body.newPassword.length > 0) {
+            if (body.newPassword.length < 6) {
+                return res.status(400).json({ code: 400, message: '新密码长度至少为 6 位' });
+            }
+            user.password = await bcrypt.hash(body.newPassword, SALT_ROUNDS);
+            user.authVersion = (user.authVersion || 0) + 1;
+            user.failedLoginAttempts = 0;
+            user.lockUntil = null;
+            changes.passwordReset = true;
+        }
+
+        if (typeof body.resetChapterId === 'string' && body.resetChapterId.trim()) {
+            const targetChapterId = body.resetChapterId.trim().toUpperCase();
+            if (!user.chapters) {
+                user.chapters = new Map();
+            }
+            user.chapters.set(targetChapterId, createDefaultChapterProgress());
+            changes.resetChapterId = targetChapterId;
+        }
+
+        if (typeof body.privilegeChapterId === 'string' && body.privilegeChapterId.trim() && body.privilegeExempted !== undefined) {
+            const targetChapterId = body.privilegeChapterId.trim().toUpperCase();
+            if (!user.chapters) {
+                user.chapters = new Map();
+            }
+            const existingProgress = user.chapters.get(targetChapterId)?.toObject?.()
+                || user.chapters.get(targetChapterId)
+                || createDefaultChapterProgress();
+            user.chapters.set(targetChapterId, {
+                ...existingProgress,
+                privilegeExempted: Boolean(body.privilegeExempted)
+            });
+            changes.privilegeUpdate = {
+                chapterId: targetChapterId,
+                privilegeExempted: Boolean(body.privilegeExempted)
+            };
+        }
+
+        await user.save();
+
+        await recordAuditLog(req, 'ADMIN_UPDATE_USER', {
+            targetType: 'user',
+            targetId: user._id,
+            reason,
+            details: changes
+        });
+
+        const safeUser = serializeAdminUserDetail(user);
+        return res.json({
+            code: 200,
+            message: '用户信息已更新',
+            data: safeUser
+        });
+    } catch (error) {
+        logger.error('管理员更新用户失败:', error);
+        logApiError(req, error, 500);
+        if (error?.code === 11000) {
+            return res.status(409).json({ code: 409, message: '邮箱或手机号已被其他账号占用' });
+        }
+        return res.status(500).json({ code: 500, message: '更新用户失败' });
+    }
+});
+
+// 删除用户（仅 admin；禁止自删，禁止删除最后一个管理员）
+router.delete('/users/:userId', requireAdmin, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.userId)) {
+            return res.status(400).json({ code: 400, message: '用户ID无效' });
+        }
+        if (String(req.authUser.id) === String(req.params.userId)) {
+            return res.status(403).json({ code: 403, message: '不能删除当前登录的管理员账号' });
+        }
+
+        const user = await User.findById(req.params.userId).select('_id username role status');
+        if (!user) {
+            return res.status(404).json({ code: 404, message: '用户不存在' });
+        }
+        if ((user.role || 'user') === 'admin') {
+            const remainingAdmins = await User.countDocuments({ role: 'admin', _id: { $ne: user._id } });
+            if (remainingAdmins === 0) {
+                return res.status(403).json({ code: 403, message: '至少保留一名管理员账号，无法删除' });
+            }
+        }
+
+        const reason = typeof req.body?.reason === 'string'
+            ? req.body.reason.trim().slice(0, 200)
+            : typeof req.query?.reason === 'string'
+                ? req.query.reason.trim().slice(0, 200)
+                : '';
+
+        await User.deleteOne({ _id: user._id });
+
+        await recordAuditLog(req, 'ADMIN_DELETE_USER', {
+            targetType: 'user',
+            targetId: user._id,
+            reason,
+            details: {
+                username: user.username,
+                role: user.role || 'user',
+                status: user.status || 'active'
+            }
+        });
+
+        return res.json({
+            code: 200,
+            message: '用户已删除',
+            data: { _id: user._id, username: user.username }
+        });
+    } catch (error) {
+        logger.error('管理员删除用户失败:', error);
+        logApiError(req, error, 500);
+        return res.status(500).json({ code: 500, message: '删除用户失败' });
     }
 });
 

@@ -69,13 +69,37 @@ const router = createRouter({
             name: 'AdminDashboard',
             component: () => import('../views/AdminDashboard.vue'),
             // 需要先登录，再检查角色是否为 admin 或 manager。
-            meta: { requiresAuth: true, requiresManagementAccess: true }
+            meta: { requiresAuth: true, requiresManagementAccess: true, isAdminLayout: true }
+        },
+        {
+            path: '/admin/chapters',
+            name: 'AdminChapters',
+            component: () => import('../views/AdminChapters.vue'),
+            meta: { requiresAuth: true, requiresManagementAccess: true, isAdminLayout: true }
+        },
+        {
+            path: '/admin/words',
+            name: 'AdminWords',
+            component: () => import('../views/AdminWords.vue'),
+            meta: { requiresAuth: true, requiresManagementAccess: true, isAdminLayout: true }
+        },
+        {
+            path: '/admin/scenarios',
+            name: 'AdminScenarios',
+            component: () => import('../views/AdminScenarios.vue'),
+            meta: { requiresAuth: true, requiresManagementAccess: true, isAdminLayout: true }
+        },
+        {
+            path: '/admin/ai-config',
+            name: 'AdminAiConfig',
+            component: () => import('../views/AdminAiConfig.vue'),
+            meta: { requiresAuth: true, requiresManagementAccess: true, isAdminLayout: true }
         },
         {
             path: '/admin/logs',
             name: 'AdminLogs',
             component: () => import('../views/AdminLogs.vue'),
-            meta: { requiresAuth: true, requiresManagementAccess: true }
+            meta: { requiresAuth: true, requiresManagementAccess: true, isAdminLayout: true }
         },
         {
             // 审计日志和系统日志一样，仅 admin/manager 可以访问；
@@ -83,14 +107,7 @@ const router = createRouter({
             path: '/admin/audit',
             name: 'AdminAuditLogs',
             component: () => import('../views/AdminAuditLogs.vue'),
-            meta: { requiresAuth: true, requiresManagementAccess: true }
-        },
-        {
-            // AI 配置：admin 可编辑，manager 只读（后端 PUT 仅 admin 可调用）。
-            path: '/admin/ai-config',
-            name: 'AdminAiConfig',
-            component: () => import('../views/AdminAiConfig.vue'),
-            meta: { requiresAuth: true, requiresManagementAccess: true }
+            meta: { requiresAuth: true, requiresManagementAccess: true, isAdminLayout: true }
         },
 
         // 剧情模式与角色实战路由（/story 已合并入 /adventure-story）

@@ -34,7 +34,8 @@ let questionSchema = new mongoose.Schema({
   chapter: {
     type: String,
     required: true,
-    enum: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'],
+    uppercase: true,
+    trim: true,
     index: true
   },
 

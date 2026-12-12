@@ -8,6 +8,7 @@ const { generateAiText, AiConfigError } = require('../services/aiGateway');
 const { logger } = require('../utils/logger');
 const { getSceneWordBank } = require('../config/sceneVocabularies');
 const { ensureSceneWordDoc } = require('../utils/sceneWordSync');
+const cmsContentService = require('../services/cmsContentService');
 const crypto = require('crypto');
 
 // 题目去重辅助函数 - 生成题目内容的哈希值
@@ -285,7 +286,7 @@ router.post('/generate', async (req, res) => {
     }
 
     const normalizedChapter = String(chapter || '').trim().toUpperCase();
-    const sceneWordBank = getSceneWordBank(normalizedChapter);
+    const sceneWordBank = await cmsContentService.getChapterWordsForLearning(normalizedChapter);
 
     // 按当前章节获取用户已学词汇（优先级最高的10个单词）
     const userWordQuery = { userId: userid };
@@ -344,8 +345,9 @@ router.post('/generate', async (req, res) => {
       });
     }
 
-    // 获取章节场景信息
-    const chapterConfig = require('../config/chapters').CHAPTERS[chapter];
+    // 获取章节场景信息（优先读取 CMS 动态配置，回退至静态配置）
+    const chapterConfig = (await cmsContentService.getChapterById(normalizedChapter || chapter, { includeDraft: true }))
+      || require('../config/chapters').CHAPTERS[chapter];
     if (!chapterConfig) {
       return res.json({
         code: 400,

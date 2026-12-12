@@ -1,5 +1,5 @@
 <template>
-  <Header />
+  <Header v-if="!route.meta.isAdminLayout" />
   <!-- 展示区路由组件放置处 -->
   <router-view></router-view>
 
@@ -15,10 +15,13 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import Header from './components/header.vue'
 import Question from './components/question.vue'
 import { getUserInfo, isLoggedIn, clearUserInfo } from '@/stores/userStore'
 import { toast } from '@/utils/toastService'
+
+const route = useRoute()
 
 // 响应式数据
 const showQuestionModal = ref(false)

@@ -11,6 +11,22 @@ const { chatWithNpc, generateSettlementReceipt, transcribeUserAudio } = require(
 const { generateSpeech, TTS_MODEL } = require('./services/ttsService');
 const { getSceneWordBank } = require('../config/sceneVocabularies');
 const { syncUserWordsForScene } = require('../utils/sceneWordSync');
+const cmsContentService = require('../services/cmsContentService');
+
+async function loadScenarioAndNpcMaps() {
+  try {
+    const [scenarios, npcs] = await Promise.all([
+      cmsContentService.getScenarioMap({ includeDraft: true }),
+      cmsContentService.getNpcMap({ includeDisabled: true })
+    ]);
+    return {
+      scenarioMap: scenarios && Object.keys(scenarios).length ? scenarios : scenarioGraph,
+      npcMap: npcs && Object.keys(npcs).length ? npcs : npcProfiles
+    };
+  } catch {
+    return { scenarioMap: scenarioGraph, npcMap: npcProfiles };
+  }
+}
 
 // 内存运行时缓存 + MongoDB AvgRoleplaySession 持久化
 const sessions = new Map();
@@ -19,17 +35,17 @@ function buildUniqueSessionKey(sessionGroupKey) {
   return `${sessionGroupKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function resolveScenarioAndNpc(options = {}) {
+function resolveScenarioAndNpc(options = {}, scenarioMap = scenarioGraph) {
   const requestedId = options.scenarioId;
-  const scenario = (requestedId && scenarioGraph[requestedId])
-    ? scenarioGraph[requestedId]
-    : scenarioGraph['scenario_hotel_01'];
+  const scenario = (requestedId && scenarioMap[requestedId])
+    ? scenarioMap[requestedId]
+    : (scenarioMap['scenario_hotel_01'] || scenarioGraph['scenario_hotel_01']);
   const npcId = options.npcId || scenario.npcId || 'arthur';
   return { scenario, npcId };
 }
 
-function createFreshSession(sessionGroupKey, requestedRunMode = null, options = {}) {
-  const { scenario, npcId } = resolveScenarioAndNpc(options);
+function createFreshSession(sessionGroupKey, requestedRunMode = null, options = {}, scenarioMap = scenarioGraph) {
+  const { scenario, npcId } = resolveScenarioAndNpc(options, scenarioMap);
   const runMode = requestedRunMode === 'ng_plus' ? 'ng_plus' : 'standard';
   return {
     userId: options.userId || null,
@@ -237,7 +253,8 @@ function selectRandomTwist(scenario) {
 }
 
 async function getOrCreateSession(sessionGroupKey = 'default', requestedRunMode = null, options = {}) {
-  const { scenario, npcId } = resolveScenarioAndNpc(options);
+  const { scenarioMap } = await loadScenarioAndNpcMaps();
+  const { scenario, npcId } = resolveScenarioAndNpc(options, scenarioMap);
   const normalizedRunMode = (requestedRunMode === 'standard' || requestedRunMode === 'ng_plus') ? requestedRunMode : null;
   const resumeOnlyActive = options.resumeOnlyActive === true;
 
@@ -276,7 +293,7 @@ async function getOrCreateSession(sessionGroupKey = 'default', requestedRunMode 
     const modeMismatch = Boolean(normalizedRunMode && existing.runMode !== normalizedRunMode);
     const scenarioMismatch = Boolean(
       options.scenarioId &&
-      scenarioGraph[options.scenarioId] &&
+      scenarioMap[options.scenarioId] &&
       existing.scenarioId !== scenario.scenarioId
     );
 
@@ -315,7 +332,7 @@ async function getOrCreateSession(sessionGroupKey = 'default', requestedRunMode 
   }
 
   if (!sessions.has(sessionGroupKey)) {
-    sessions.set(sessionGroupKey, createFreshSession(sessionGroupKey, normalizedRunMode, { ...options, scenarioId: scenario.scenarioId, npcId }));
+    sessions.set(sessionGroupKey, createFreshSession(sessionGroupKey, normalizedRunMode, { ...options, scenarioId: scenario.scenarioId, npcId }, scenarioMap));
   }
 
   return sessions.get(sessionGroupKey);
@@ -461,8 +478,9 @@ router.get('/init', async (req, res) => {
       scenarioId,
       resumeOnlyActive: true
     });
-    const scenario = scenarioGraph[session.scenarioId];
-    const npc = npcProfiles[session.npcId];
+    const { scenarioMap, npcMap } = await loadScenarioAndNpcMaps();
+    const scenario = scenarioMap[session.scenarioId] || scenarioGraph[session.scenarioId];
+    const npc = npcMap[session.npcId] || npcProfiles[session.npcId];
 
     if (!scenario || !npc) {
       return res.status(404).json({ success: false, message: '场景或角色不存在' });
@@ -588,8 +606,9 @@ router.post('/chat', async (req, res) => {
       });
     }
 
-    const scenario = scenarioGraph[session.scenarioId];
-    const npc = npcProfiles[session.npcId];
+    const { scenarioMap, npcMap } = await loadScenarioAndNpcMaps();
+    const scenario = scenarioMap[session.scenarioId] || scenarioGraph[session.scenarioId];
+    const npc = npcMap[session.npcId] || npcProfiles[session.npcId];
 
     // 1. 客观特征与节奏锁扫描
     const objectiveTriggers = inspectMessageObjectiveFeatures({
@@ -773,7 +792,8 @@ router.post('/tts', async (req, res) => {
     if (!text || !text.trim()) {
       return res.status(400).json({ success: false, message: '文本内容不能为空' });
     }
-    const npc = npcProfiles[npcId];
+    const { npcMap } = await loadScenarioAndNpcMaps();
+    const npc = npcMap[npcId] || npcProfiles[npcId];
     const targetVoice = voiceName || npc?.ttsVoice || 'Charon';
     const audioDataUrl = await generateSpeech({ text: text.trim(), voiceName: targetVoice });
 
@@ -827,8 +847,9 @@ router.post('/resolve-check', async (req, res) => {
       });
     }
 
-    const scenario = scenarioGraph[session.scenarioId];
-    const npc = npcProfiles[session.npcId];
+    const { scenarioMap, npcMap } = await loadScenarioAndNpcMaps();
+    const scenario = scenarioMap[session.scenarioId] || scenarioGraph[session.scenarioId];
+    const npc = npcMap[session.npcId] || npcProfiles[session.npcId];
 
     const statement = finalStatement || (session.history.length > 0 ? session.history[session.history.length - 1].content : "Thank you for looking into my reservation.");
 
@@ -912,7 +933,8 @@ router.post('/sync-words', async (req, res) => {
       });
     }
 
-    const bankKeywords = (getSceneWordBank(effectiveChapter) || []).map(item => item.word.toLowerCase());
+    const cmsBank = await cmsContentService.getChapterWordsForLearning(effectiveChapter);
+    const bankKeywords = (cmsBank || getSceneWordBank(effectiveChapter) || []).map(item => item.word.toLowerCase());
     bankKeywords.forEach(kw => {
       if (rawTokens.includes(kw)) {
         candidateWords.push(kw);
@@ -1057,9 +1079,10 @@ router.get('/history', async (req, res) => {
         .lean()
     ]);
 
+    const { scenarioMap, npcMap } = await loadScenarioAndNpcMaps();
     const enrichedItems = items.map(item => {
-      const scenario = scenarioGraph[item.scenarioId] || scenarioGraph['scenario_hotel_01'];
-      const npc = npcProfiles[item.npcId] || npcProfiles['arthur'];
+      const scenario = scenarioMap[item.scenarioId] || scenarioMap['scenario_hotel_01'] || scenarioGraph['scenario_hotel_01'];
+      const npc = npcMap[item.npcId] || npcMap['arthur'] || npcProfiles['arthur'];
       return {
         ...item,
         scenarioTitle: scenario?.title || '午夜入住：消失的预订单',
@@ -1117,8 +1140,9 @@ router.get('/history/:id', async (req, res) => {
       return res.status(404).json({ success: false, message: '角色扮演记录不存在' });
     }
 
-    const scenario = scenarioGraph[sessionDoc.scenarioId] || scenarioGraph['scenario_hotel_01'];
-    const npc = npcProfiles[sessionDoc.npcId] || npcProfiles['arthur'];
+    const { scenarioMap, npcMap } = await loadScenarioAndNpcMaps();
+    const scenario = scenarioMap[sessionDoc.scenarioId] || scenarioMap['scenario_hotel_01'] || scenarioGraph['scenario_hotel_01'];
+    const npc = npcMap[sessionDoc.npcId] || npcMap['arthur'] || npcProfiles['arthur'];
     const twistId = sessionDoc.activeTwist?.twistId;
     const twistObj = twistId
       ? (scenario?.ngPlusTwists || []).find(t => t.twistId === twistId)

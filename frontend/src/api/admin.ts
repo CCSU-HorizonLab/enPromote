@@ -3,6 +3,22 @@ import request from '@/utils/request'
 export type AdminUserStatus = 'active' | 'disabled' | 'pending'
 export type AdminUserRole = 'user' | 'admin' | 'manager'
 
+export interface UserChapterProgress {
+  level: number
+  score: number
+  completedWords: number
+  wordP?: boolean
+  spellP?: boolean
+  listenP?: boolean
+  customsP?: boolean
+  coverP?: boolean
+  avgStars?: number
+  avgScore?: number
+  avgPrestigeTier?: string
+  avgCompletedAt?: string | null
+  privilegeExempted?: boolean
+}
+
 export interface AdminUser {
   _id: string
   username: string
@@ -23,14 +39,10 @@ export interface AdminUser {
     streakDays?: number
     lastStudyTime?: string
   }
-  chapters?: Record<string, {
-    level: number
-    score: number
-    completedWords: number
-  }>
+  chapters?: Record<string, UserChapterProgress>
 }
 
-// 管理概况接口返回的平台账号和学习统计。
+// 管理概况接口返回的平台账号、学习与 CMS 内容统计。
 export interface AdminOverview {
   date: string
   totalUsers: number
@@ -39,6 +51,35 @@ export interface AdminOverview {
   todayLearners: number
   todayLearnedWords: number
   totalLearnedWords: number
+  publishedChapters?: number
+  totalWords?: number
+  publishedScenarios?: number
+}
+
+export interface CreateAdminUserPayload {
+  username: string
+  password: string
+  role: AdminUserRole
+  status: AdminUserStatus
+  email?: string
+  phone?: string
+  currentChapter?: string
+  isVerified?: boolean
+  reason?: string
+}
+
+export interface UpdateAdminUserPayload {
+  email?: string
+  phone?: string
+  role?: AdminUserRole
+  status?: AdminUserStatus
+  isVerified?: boolean
+  currentChapter?: string
+  newPassword?: string
+  resetChapterId?: string
+  privilegeChapterId?: string
+  privilegeExempted?: boolean
+  reason?: string
 }
 
 interface ApiEnvelope<T> {
@@ -53,27 +94,43 @@ interface ApiEnvelope<T> {
   }
 }
 
-// 获取后台首页概览数据；接口会在服务端确认当前用户拥有后台权限。
 export function getAdminOverview() {
   return request.get<ApiEnvelope<AdminOverview>>('/admin/stats')
 }
 
-// request 拦截器会把后端 data.items 规范为 data 数组，并保留 pagination。
-export function getAdminUsers(params: { search: string; page: number; pageSize: number }) {
+export function getAdminUsers(params: {
+  search?: string
+  role?: string
+  status?: string
+  page: number
+  pageSize: number
+}) {
   return request.get<ApiEnvelope<AdminUser[]>>('/admin/users', { params })
 }
 
-// 对路径参数编码，避免 ID 中的特殊字符被解释成 URL 结构。
 export function getAdminUser(userId: string) {
   return request.get<ApiEnvelope<AdminUser>>(`/admin/users/${encodeURIComponent(userId)}`)
 }
 
-// 状态接口只接受启用/禁用；管理员角色不能从这个 API 修改。
-// reason 会写入审计日志，便于事后追溯。
+export function createAdminUser(payload: CreateAdminUserPayload) {
+  return request.post<ApiEnvelope<AdminUser>>('/admin/users', payload)
+}
+
+export function updateAdminUser(userId: string, payload: UpdateAdminUserPayload) {
+  return request.put<ApiEnvelope<AdminUser>>(`/admin/users/${encodeURIComponent(userId)}`, payload)
+}
+
 export function setAdminUserStatus(userId: string, status: 'active' | 'disabled', reason = '') {
   return request.patch<ApiEnvelope<AdminUser>>(
     `/admin/users/${encodeURIComponent(userId)}/status`,
     { status, reason }
+  )
+}
+
+export function deleteAdminUser(userId: string, reason = '') {
+  return request.delete<ApiEnvelope<{ _id: string; username: string }>>(
+    `/admin/users/${encodeURIComponent(userId)}`,
+    { data: { reason } }
   )
 }
 
@@ -130,7 +187,6 @@ export interface UpdateAdminAiConfigPayload {
   reason?: string
 }
 
-// 预留给管理后台的统一 AI 模型与接口配置接口（普通用户端不暴露选模型入口）
 export function getAdminAiConfig() {
   return request.get<ApiEnvelope<AdminAiConfigResponse>>('/admin/ai-config')
 }

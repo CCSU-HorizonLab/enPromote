@@ -7,6 +7,7 @@ const User = require('../modules/User');
 const { logger, logApiError, logUserAction } = require('../utils/logger');
 const verificationCodeService = require('../services/verificationCodeService');
 const passwordResetService = require('../services/passwordResetService');
+const cmsContentService = require('../services/cmsContentService');
 const router = express.Router();
 
 // 配置头像上传
@@ -1003,8 +1004,12 @@ router.post('/switch-chapter', async (req, res) => {
             return res.json({ code: 401, message: '请先登录' });
         }
 
-        if (!chapter || !['A', 'B'].includes(chapter)) {
-            return res.json({ code: 400, message: '无效的章节' });
+        const normalizedChapter = chapter ? String(chapter).trim().toUpperCase() : '';
+        const targetChapterDoc = normalizedChapter
+            ? await cmsContentService.getChapterById(normalizedChapter, { includeDraft: false })
+            : null;
+        if (!normalizedChapter || !targetChapterDoc) {
+            return res.json({ code: 400, message: '无效或未发布的章节' });
         }
 
         const user = await User.findById(userid);
@@ -1012,24 +1017,37 @@ router.post('/switch-chapter', async (req, res) => {
             return res.json({ code: 404, message: '用户不存在' });
         }
 
-        // 确保用户有chapters字段
+        // 确保用户有chapters字段，并初始化目标章节默认进度
         if (!user.chapters || user.chapters.size === 0) {
             user.chapters = new Map([
                 ['A', { level: 1, score: 0, completedWords: 0, wordP: false, spellP: false, listenP: false, customsP: false, coverP: false }],
                 ['B', { level: 1, score: 0, completedWords: 0, wordP: false, spellP: false, listenP: false, customsP: false, coverP: false }]
             ]);
         }
+        if (!user.chapters.get(normalizedChapter)) {
+            user.chapters.set(normalizedChapter, {
+                level: 1,
+                score: 0,
+                completedWords: 0,
+                wordP: false,
+                spellP: false,
+                listenP: false,
+                customsP: false,
+                coverP: false
+            });
+            user.markModified('chapters');
+        }
 
-        user.currentChapter = chapter;
+        user.currentChapter = normalizedChapter;
         await user.save();
 
-        logUserAction(req, 'SWITCH_CHAPTER', { userId: userid, chapter });
+        logUserAction(req, 'SWITCH_CHAPTER', { userId: userid, chapter: normalizedChapter });
 
         res.json({
             code: 200,
             message: '切换章节成功',
-            currentChapter: chapter,
-            chapterProgress: user.chapters.get(chapter)
+            currentChapter: normalizedChapter,
+            chapterProgress: user.chapters.get(normalizedChapter)
         });
 
     } catch (error) {
