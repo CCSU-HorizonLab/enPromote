@@ -254,6 +254,55 @@ class LogViewer {
         }
     }
 
+    // 按需扫描最近日志；扩展到更多历史记录由调用方逐步增加 lines 控制。
+    queryLogs({ type = 'combined', keyword = '', from = '', to = '', level = '', lines = 100 } = {}) {
+        const limit = normalizeLineLimit(lines);
+        const readLimit = Math.min(limit + 1, MAX_LOG_LINES);
+        let allLogs;
+        switch (type) {
+            case 'error':
+                allLogs = this.getErrorLogs(readLimit);
+                break;
+            case 'access':
+                allLogs = this.getAccessLogs(readLimit);
+                break;
+            default:
+                allLogs = this.getCombinedLogs(readLimit);
+        }
+        const hasMore = limit < MAX_LOG_LINES && allLogs.length > limit;
+        const logs = allLogs.slice(0, limit);
+
+        const entries = [];
+        for (const line of logs) {
+            if (WINSTON_LINE.test(line) || ACCESS_LINE.test(line) || entries.length === 0) {
+                entries.push({ lines: [line], start: line });
+            } else {
+                entries[entries.length - 1].lines.push(line);
+            }
+        }
+
+        const normalizedKeyword = keyword.toLowerCase();
+        const filteredLogs = entries
+            .filter(entry => {
+                if (from || to) {
+                    const winstonMatch = entry.start.match(WINSTON_LINE);
+                    const accessMatch = entry.start.match(ACCESS_LINE);
+                    const entryDate = winstonMatch
+                        ? `${winstonMatch[1]}-${winstonMatch[2]}-${winstonMatch[3]}`
+                        : accessMatch && MONTH_INDEX[accessMatch[2]] !== undefined
+                            ? `${accessMatch[3]}-${String(MONTH_INDEX[accessMatch[2]] + 1).padStart(2, '0')}-${accessMatch[1]}`
+                            : '';
+                    if (!entryDate || (from && entryDate < from) || (to && entryDate > to)) return false;
+                }
+
+                if (level && !entry.start.includes(`[${level}]`)) return false;
+                return !normalizedKeyword
+                    || entry.lines.join('\n').toLowerCase().includes(normalizedKeyword);
+            })
+            .flatMap(entry => entry.lines);
+        return { logs: filteredLogs, hasMore };
+    }
+
     // 获取日志统计信息
     getLogStats() {
         try {

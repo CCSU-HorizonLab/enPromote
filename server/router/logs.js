@@ -76,6 +76,64 @@ router.get('/combined', (req, res) => {
     }
 });
 
+// 统一日志检索接口，支持按类型、关键词、日期范围和 Winston 级别过滤。
+router.get('/query', (req, res) => {
+    try {
+        if (
+            (req.query.type !== undefined && typeof req.query.type !== 'string')
+            || (req.query.keyword !== undefined && typeof req.query.keyword !== 'string')
+            || (req.query.from !== undefined && typeof req.query.from !== 'string')
+            || (req.query.to !== undefined && typeof req.query.to !== 'string')
+            || (req.query.level !== undefined && typeof req.query.level !== 'string')
+            || (req.query.lines !== undefined && typeof req.query.lines !== 'string')
+        ) {
+            return res.status(400).json({ code: 400, message: '日志查询参数格式无效' });
+        }
+        const type = typeof req.query.type === 'string' ? req.query.type : 'combined';
+        const keyword = typeof req.query.keyword === 'string' ? req.query.keyword.trim().slice(0, 200) : '';
+        const from = typeof req.query.from === 'string' ? req.query.from : '';
+        const to = typeof req.query.to === 'string' ? req.query.to : '';
+        const level = typeof req.query.level === 'string' ? req.query.level.toUpperCase() : '';
+        const rawLines = req.query.lines === undefined ? 100 : Number(req.query.lines);
+        const isValidDate = value => !value || (
+            /^\d{4}-\d{2}-\d{2}$/.test(value)
+            && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+            && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
+        );
+
+        if (!['combined', 'error', 'access'].includes(type)) {
+            return res.status(400).json({ code: 400, message: '日志类型无效' });
+        }
+        if (!isValidDate(from) || !isValidDate(to)) {
+            return res.status(400).json({ code: 400, message: '日期格式无效，请使用 YYYY-MM-DD' });
+        }
+        if (from && to && from > to) {
+            return res.status(400).json({ code: 400, message: '开始日期不能晚于结束日期' });
+        }
+        if (!['', 'ERROR', 'WARN', 'INFO', 'HTTP', 'DEBUG'].includes(level)) {
+            return res.status(400).json({ code: 400, message: '日志级别无效' });
+        }
+        if (type === 'access' && level) {
+            return res.status(400).json({ code: 400, message: '访问日志不支持按级别筛选' });
+        }
+        if (!Number.isInteger(rawLines) || rawLines < 1 || rawLines > 1000) {
+            return res.status(400).json({ code: 400, message: '日志读取行数必须是 1 到 1000 之间的整数' });
+        }
+
+        const result = logViewer.queryLogs({ type, keyword, from, to, level, lines: rawLines });
+        logUserAction(req, 'QUERY_LOGS', { type, keyword: Boolean(keyword), from, to, level, lines: rawLines });
+        return res.json({
+            code: 200,
+            message: '查询日志成功',
+            data: result.logs,
+            hasMore: result.hasMore
+        });
+    } catch (error) {
+        logger.error('查询日志失败', error);
+        res.status(500).json({ code: 500, message: '查询日志失败' });
+    }
+});
+
 // 搜索日志
 router.get('/search', (req, res) => {
     try {

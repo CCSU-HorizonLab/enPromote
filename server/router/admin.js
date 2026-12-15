@@ -201,10 +201,21 @@ router.get('/audit-logs', async (req, res) => {
         const parseDateBoundary = (value, endOfDay) => {
             if (typeof value !== 'string' || !value.trim()) return null;
             const text = value.trim();
-            const date = /^\d{4}-\d{2}-\d{2}$/.test(text)
-                ? new Date(`${text}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}`)
-                : new Date(text);
-            return Number.isNaN(date.getTime()) ? null : date;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+            const [year, month, day] = text.split('-').map(Number);
+            const date = new Date(
+                year,
+                month - 1,
+                day,
+                endOfDay ? 23 : 0,
+                endOfDay ? 59 : 0,
+                endOfDay ? 59 : 0,
+                endOfDay ? 999 : 0
+            );
+            if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+                return null;
+            }
+            return date;
         };
 
         // 分页参数做上下限约束，避免一次读取过多审计记录。
@@ -213,8 +224,16 @@ router.get('/audit-logs', async (req, res) => {
         const action = typeof req.query.action === 'string' ? req.query.action.trim().slice(0, 60) : '';
         const operator = typeof req.query.operator === 'string' ? req.query.operator.trim().slice(0, 60) : '';
         const targetId = typeof req.query.targetId === 'string' ? req.query.targetId.trim().slice(0, 60) : '';
-        const from = parseDateBoundary(req.query.from, false);
-        const to = parseDateBoundary(req.query.to, true);
+        const fromValue = typeof req.query.from === 'string' ? req.query.from.trim() : req.query.from;
+        const toValue = typeof req.query.to === 'string' ? req.query.to.trim() : req.query.to;
+        const from = parseDateBoundary(fromValue, false);
+        const to = parseDateBoundary(toValue, true);
+        if ((fromValue && !from) || (toValue && !to)) {
+            return res.status(400).json({ code: 400, message: '日期格式无效，请使用 YYYY-MM-DD' });
+        }
+        if (from && to && from > to) {
+            return res.status(400).json({ code: 400, message: '开始日期不能晚于结束日期' });
+        }
 
         const filter = {};
         // 动作是精确匹配；操作人和目标支持部分匹配。
@@ -241,7 +260,7 @@ router.get('/audit-logs', async (req, res) => {
                 .lean()
         ]);
 
-        logUserAction(req, 'ADMIN_VIEW_AUDIT_LOGS', { page, pageSize, action, operator });
+        logUserAction(req, 'ADMIN_VIEW_AUDIT_LOGS', { page, pageSize, action, operator, targetId });
         return res.json({
             code: 200,
             message: '获取审计日志成功',

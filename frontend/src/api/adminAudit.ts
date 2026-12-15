@@ -38,6 +38,7 @@ export function getAdminAuditLogs(params: {
   pageSize: number
   action?: string
   operator?: string
+  targetId?: string
   from?: string
   to?: string
 }) {

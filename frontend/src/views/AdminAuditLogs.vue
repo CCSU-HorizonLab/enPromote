@@ -28,6 +28,10 @@
         <span>操作人</span>
         <input v-model="operatorDraft" type="search" placeholder="用户名，支持模糊匹配" />
       </label>
+      <label class="target-field">
+        <span>目标 ID</span>
+        <input v-model="targetIdDraft" type="search" placeholder="按目标 ID 精确筛选" />
+      </label>
       <label>
         <span>开始日期</span>
         <input v-model="fromDraft" type="date" />
@@ -108,10 +112,12 @@ const actionOptions = [
 // 分开保存是为了让用户输入过程中不会自动触发查询，只有点“查询”才生效。
 const actionDraft = ref('')
 const operatorDraft = ref('')
+const targetIdDraft = ref('')
 const fromDraft = ref('')
 const toDraft = ref('')
 const action = ref('')
 const operator = ref('')
+const targetId = ref('')
 const from = ref('')
 const to = ref('')
 const logs = ref<AdminAuditLog[]>([])
@@ -128,8 +134,13 @@ function errorText(error: unknown): string {
 
 // 提交筛选条件时回到第一页，避免当前页超出新结果范围。
 function applyFilters() {
+  if (fromDraft.value && toDraft.value && fromDraft.value > toDraft.value) {
+    errorMessage.value = '开始日期不能晚于结束日期'
+    return
+  }
   action.value = actionDraft.value
   operator.value = operatorDraft.value.trim()
+  targetId.value = targetIdDraft.value.trim()
   from.value = fromDraft.value
   to.value = toDraft.value
   pagination.value.page = 1
@@ -146,6 +157,7 @@ async function loadLogs() {
       // 空字符串不传给后端，避免后端把空条件当成精确匹配。
       action: action.value || undefined,
       operator: operator.value || undefined,
+      targetId: targetId.value || undefined,
       from: from.value || undefined,
       to: to.value || undefined
     })
@@ -324,6 +336,10 @@ h1 {
 
 .operator-field {
   flex: 1;
+  min-width: 180px;
+}
+
+.target-field {
   min-width: 180px;
 }
 

@@ -8,20 +8,27 @@ interface ApiEnvelope<T> {
   success: boolean
   message: string
   data: T
+  hasMore?: boolean
 }
 
-// 根据是否填写关键词，选择“搜索日志”或“读取最近日志”接口。
-export function getAdminLogs(params: { type: AdminLogType; keyword: string; lines: number }) {
-  if (params.keyword) {
-    // 搜索接口通过 query 参数接收日志类型、关键词和最多读取的行数。
-    return request.get<ApiEnvelope<string[]>>('/logs/search', {
-      params: { keyword: params.keyword, type: params.type, lines: params.lines }
-    })
-  }
-
-  // 没有关键词时直接读取所选类型的最近日志。
-  return request.get<ApiEnvelope<string[]>>(`/logs/${params.type}`, {
-    params: { lines: params.lines }
+// 通过统一查询接口组合类型、关键词、日期和级别筛选，并按需扩展读取范围。
+export function getAdminLogs(params: {
+  type: AdminLogType
+  keyword: string
+  from: string
+  to: string
+  level: string
+  lines: number
+}) {
+  return request.get<ApiEnvelope<string[]>>('/logs/query', {
+    params: {
+      type: params.type,
+      keyword: params.keyword || undefined,
+      from: params.from || undefined,
+      to: params.to || undefined,
+      level: params.level || undefined,
+      lines: params.lines
+    }
   })
 }
 

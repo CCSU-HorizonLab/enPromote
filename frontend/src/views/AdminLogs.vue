@@ -16,7 +16,7 @@
 
     <!-- 搜索表单控制日志类别和关键词，日志列表显示查询结果。 -->
     <section class="logs-section" aria-label="日志查询">
-      <form class="filters" role="search" @submit.prevent="loadLogs">
+      <form class="filters" role="search" @submit.prevent="applyFilters">
         <label>
           <span>日志类型</span>
           <select v-model="type">
@@ -28,6 +28,25 @@
         <label class="keyword-field">
           <span>关键词</span>
           <input v-model="keywordDraft" type="search" placeholder="输入关键词筛选" />
+        </label>
+        <label>
+          <span>开始日期</span>
+          <input v-model="fromDraft" type="date" />
+        </label>
+        <label>
+          <span>结束日期</span>
+          <input v-model="toDraft" type="date" />
+        </label>
+        <label v-if="type !== 'access'">
+          <span>级别</span>
+          <select v-model="levelDraft">
+            <option value="">全部级别</option>
+            <option value="ERROR">错误</option>
+            <option value="WARN">警告</option>
+            <option value="INFO">信息</option>
+            <option value="HTTP">HTTP</option>
+            <option value="DEBUG">调试</option>
+          </select>
         </label>
         <button class="back-link query-button" type="submit" :disabled="loading">查询</button>
       </form>
@@ -59,6 +78,18 @@
         <p v-else-if="logs.length === 0" class="list-message">没有找到日志记录</p>
         <pre v-for="(line, index) in logs" v-else :key="`${index}-${line}`" class="log-line">{{ line }}</pre>
       </div>
+      <div class="log-list-footer">
+        <span>当前扫描最近 {{ linesRequested }} 行，最多可查看 1000 行</span>
+        <button
+          v-if="hasMore"
+          class="back-link query-button"
+          type="button"
+          :disabled="loading"
+          @click="loadMore"
+        >
+          {{ loading ? '加载中…' : '加载更早日志' }}
+        </button>
+      </div>
     </section>
   </main>
 </template>
@@ -73,9 +104,17 @@ import { user } from '@/stores/userStore'
 const type = ref<AdminLogType>('combined')
 const keywordDraft = ref('')
 const keyword = ref('')
+const fromDraft = ref('')
+const toDraft = ref('')
+const from = ref('')
+const to = ref('')
+const levelDraft = ref('')
+const level = ref('')
 const logs = ref<string[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
+const linesRequested = ref(100)
+const hasMore = ref(false)
 // 清理操作为破坏性动作，只对 admin 展示。
 const isAdmin = computed(() => user.value?.role === 'admin')
 const daysToKeep = ref(30)
@@ -116,19 +155,46 @@ async function cleanOldLogs() {
   }
 }
 
-// 读取最近 100 行；有关键词时由 API 函数改用搜索接口。
+// 提交筛选时从最近 100 行重新扫描；加载更多逐步扩展到最多 1000 行。
+function applyFilters() {
+  if (fromDraft.value && toDraft.value && fromDraft.value > toDraft.value) {
+    errorMessage.value = '开始日期不能晚于结束日期'
+    return
+  }
+  keyword.value = keywordDraft.value.trim()
+  from.value = fromDraft.value
+  to.value = toDraft.value
+  level.value = type.value === 'access' ? '' : levelDraft.value
+  if (type.value === 'access') levelDraft.value = ''
+  linesRequested.value = 100
+  loadLogs()
+}
+
 async function loadLogs() {
   loading.value = true
   errorMessage.value = ''
-  keyword.value = keywordDraft.value.trim()
   try {
-    const response = await getAdminLogs({ type: type.value, keyword: keyword.value, lines: 100 })
+    const response = await getAdminLogs({
+      type: type.value,
+      keyword: keyword.value,
+      from: from.value,
+      to: to.value,
+      level: level.value,
+      lines: linesRequested.value
+    })
     logs.value = response.data.data || []
+    hasMore.value = Boolean(response.data.hasMore)
   } catch (error) {
     errorMessage.value = errorText(error)
   } finally {
     loading.value = false
   }
+}
+
+function loadMore() {
+  if (loading.value || !hasMore.value) return
+  linesRequested.value = Math.min(linesRequested.value + 100, 1000)
+  loadLogs()
 }
 
 // 首次打开页面时自动读取综合日志。
@@ -202,6 +268,7 @@ h1 {
 
 .filters {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   gap: 14px;
   margin: 28px 0 18px;
@@ -250,6 +317,16 @@ h1 {
 
 .log-line:last-child {
   border-bottom: 0;
+}
+
+.log-list-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  color: #64776e;
+  font-size: 13px;
 }
 
 .list-message {
@@ -352,6 +429,11 @@ h1 {
 
   .heading-actions {
     justify-content: flex-start;
+  }
+
+  .log-list-footer {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 </style>

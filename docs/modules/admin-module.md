@@ -20,7 +20,7 @@
 | 路由路径 | 页面组件 | 权限要求 | 说明 |
 | --- | --- | --- | --- |
 | `/admin` | `frontend/src/views/AdminDashboard.vue` | `admin` / `manager` | 运营概况卡片、用户列表分页搜索、用户详情弹窗、启停账号操作弹窗 |
-| `/admin/logs` | `frontend/src/views/AdminLogs.vue` | `admin` / `manager` | 错误/访问/组合日志实时浏览、关键词筛选、日志统计与清理工具 |
+| `/admin/logs` | `frontend/src/views/AdminLogs.vue` | `admin` / `manager` | 错误/访问/组合日志浏览，可按关键词、日期范围和级别筛选，并逐步加载最近最多 1000 行 |
 | `/admin/audit` | `frontend/src/views/AdminAuditLogs.vue` | `admin` / `manager` | 管理员敏感操作审计追踪表（按动作、操作人、目标 ID、日期范围筛选） |
 
 对应前端 API 封装：
@@ -60,11 +60,14 @@
 | GET | `/api/logs/errors` | `admin` / `manager` | 获取最近 N 行错误日志 |
 | GET | `/api/logs/access` | `admin` / `manager` | 获取最近 N 行访问日志 |
 | GET | `/api/logs/combined` | `admin` / `manager` | 获取最近 N 行组合日志 |
+| GET | `/api/logs/query` | `admin` / `manager` | 组合查询日志类型、关键词、日期范围及级别；单次扫描 1~1000 行并返回是否有更早记录 |
 | GET | `/api/logs/search` | `admin` / `manager` | 按 `keyword` 与日志类型检索 |
 | GET | `/api/logs/stats` | `admin` / `manager` | 获取日志体积与条目统计 |
 | GET | `/api/logs/date/:date` | `admin` / `manager` | 按日期过滤 `combined` 日志 |
 | GET | `/api/logs/level/:level` | `admin` / `manager` | 按日志级别过滤日志 |
 | POST | `/api/logs/clean` | `admin` | 按保留天数 `daysToKeep`（1~365 整数）清理旧日志及轮转归档，并记录审计日志 |
+
+审计日志日期筛选只接受有效的 `YYYY-MM-DD` 日期；开始日期晚于结束日期或日期格式无效时返回 `400`。目标 ID 按完整值精确筛选。
 
 ---
 
