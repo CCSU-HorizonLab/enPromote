@@ -15,6 +15,7 @@ const StudyRecordService = require('../modules/StudyRecordService');
 const { generateAndSaveExample } = require('../ai/aliyunExampleGenerator_new');
 const { getSceneWordBank, findSceneWord } = require('../config/sceneVocabularies');
 const { ensureSceneWordDoc, buildFrontendWordPayload } = require('../utils/sceneWordSync');
+const cmsContentService = require('../services/cmsContentService');
 const MISSING_EXAMPLE_TEXT = '暂无例句';
 
 function isUsableExample(example) {
@@ -402,7 +403,7 @@ router.get('/getReviewWords', async (req, res) => {
     }
 
     const requestedChapter = req.query.chapter ? String(req.query.chapter).trim().toUpperCase() : '';
-    const sceneWordBank = requestedChapter ? getSceneWordBank(requestedChapter) : null;
+    const sceneWordBank = requestedChapter ? await cmsContentService.getChapterWordsForLearning(requestedChapter) : null;
 
     // 获取今天需要复习的单词（nextReviewTime <= 当前时间）
     const today = new Date();
@@ -412,11 +413,10 @@ router.get('/getReviewWords', async (req, res) => {
 
     let reviewWords = [];
     if (sceneWordBank) {
-      const scenarioKey = requestedChapter === 'A' ? 'hotel' : 'vocabulary';
       const bankWordsLower = sceneWordBank.map(item => item.word.toLowerCase());
       const allowedWordDocs = await Word.find({
         $or: [
-          { chapter: requestedChapter, scenario: scenarioKey },
+          { chapter: requestedChapter },
           { word: { $in: bankWordsLower } }
         ]
       });
@@ -728,7 +728,7 @@ router.get('/getWordList', async (req, res) => {
     let index = req.query.index;
 
     const requestedChapter = chapter ? String(chapter).trim().toUpperCase() : '';
-    const sceneWordBank = requestedChapter ? getSceneWordBank(requestedChapter) : null;
+    const sceneWordBank = requestedChapter ? await cmsContentService.getChapterWordsForLearning(requestedChapter) : null;
 
     if (sceneWordBank) {
       const planStudyWord = 20;

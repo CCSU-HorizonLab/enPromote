@@ -18,7 +18,6 @@
       <router-link to="/review-ai-chat">学习报告</router-link>
       <router-link to="/aiChatExer">AI 口语</router-link>
       <router-link to="/friends">好友</router-link>
-      <router-link v-if="hasManagementAccess" to="/admin">管理后台</router-link>
     </nav>
 
     <div class="user-actions">
@@ -34,6 +33,7 @@
         </button>
         <div class="dropdown-menu" v-show="showDropdown">
           <router-link to="/profile" class="dropdown-item" @click="closeDropdown">个人主页</router-link>
+          <router-link v-if="hasManagementAccess" to="/admin" class="dropdown-item" @click="closeDropdown">进入 CMS 管理后台</router-link>
           <button type="button" @click="Logout" class="dropdown-item danger">退出登录</button>
         </div>
       </div>

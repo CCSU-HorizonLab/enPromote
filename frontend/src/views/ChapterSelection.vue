@@ -179,6 +179,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { switchChapter, getUserInfo } from '@/api/auth'
+import { getPublishedChapters } from '@/api/chapters'
 import AvgRoleplayHistoryModal from '@/components/avg/AvgRoleplayHistoryModal.vue'
 import { toast } from '@/utils/toastService'
 
@@ -324,16 +325,16 @@ const selectChapter = async (chapterId) => {
 }
 
 const goToStory = (chapterId = 'A') => {
-  if (chapterId === 'A') {
-    router.push({
-      path: '/avg-test',
-      query: { scenarioId: 'scenario_hotel_01', chapter: 'A', runMode: 'standard', from: 'chapters' }
-    })
-    return
-  }
+  const target = chapters.value.find((chapter) => chapter.id === chapterId)
+  const fallbackScenarioId = chapterId === 'A' ? 'scenario_hotel_01' : `scenario_${chapterId.toLowerCase()}_01`
   router.push({
     path: '/avg-test',
-    query: { scenarioId: `scenario_${chapterId.toLowerCase()}_01`, chapter: chapterId, runMode: 'standard', from: 'chapters' }
+    query: {
+      scenarioId: target?.avgScenarioId || fallbackScenarioId,
+      chapter: chapterId,
+      runMode: 'standard',
+      from: 'chapters'
+    }
   })
 }
 
@@ -342,6 +343,28 @@ const goToHotelNgPlus = () => {
     path: '/avg-test',
     query: { scenarioId: 'scenario_hotel_01', chapter: 'A', runMode: 'ng_plus', from: 'chapters' }
   })
+}
+
+const fetchPublishedChapters = async () => {
+  try {
+    const response = await getPublishedChapters()
+    const list = Array.isArray(response.data?.data) ? response.data.data : []
+    if (list.length > 0) {
+      chapters.value = list.map((ch) => ({
+        id: ch.chapterId,
+        name: ch.name,
+        category: ch.category || 'travel',
+        categoryLabel: ch.categoryLabel || '旅行出行',
+        scenarioLabel: ch.scenarioLabel || `${ch.chapterId} Mission`,
+        description: ch.description || '',
+        storyTitle: ch.storyTitle || `${ch.name} 实战`,
+        avgScenarioId: ch.avgScenarioId || `scenario_${String(ch.chapterId || 'a').toLowerCase()}_01`,
+        vocabulary: Array.isArray(ch.previewVocabulary) ? ch.previewVocabulary : []
+      }))
+    }
+  } catch (error) {
+    console.warn('加载动态章节列表失败，已使用本地默认章节:', error)
+  }
 }
 
 const fetchUserInfo = async () => {
@@ -360,7 +383,9 @@ const fetchUserInfo = async () => {
   }
 }
 
-onMounted(fetchUserInfo)
+onMounted(() => {
+  Promise.all([fetchPublishedChapters(), fetchUserInfo()])
+})
 </script>
 
 <style scoped>

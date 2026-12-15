@@ -1,852 +1,940 @@
 <template>
-  <main class="admin-page">
-    <section class="admin-heading">
-      <div>
-        <p class="eyebrow">WORDWISE / ADMINISTRATION</p>
-        <h1>用户管理</h1>
-        <p class="intro">
-          {{ user?.role === 'manager' ? '只读查看平台账号和学习概况。' : '查询账号、查看学习概况，并管理普通用户的访问状态。' }}
-        </p>
+  <AdminLayout title="控制台与用户管理" subtitle="查看平台运行概览、CMS 内容统计及账号生命周期管理">
+    <template #actions>
+      <button v-if="isAdmin" type="button" class="cms-btn cms-btn-primary" @click="openCreateModal">
+        + 新建用户
+      </button>
+    </template>
+
+    <!-- 1. KPI 概览网格 -->
+    <section class="kpi-grid" aria-label="平台概览指标">
+      <div class="kpi-card">
+        <span class="kpi-label">总注册用户</span>
+        <strong class="kpi-value">{{ overview?.totalUsers ?? '—' }}</strong>
+        <span class="kpi-meta">今日新增 {{ overview?.newUsersToday ?? 0 }} · 活跃 {{ overview?.activeAccounts ?? 0 }}</span>
       </div>
-      <div class="heading-actions">
-        <router-link class="back-link" to="/admin/logs">查看日志</router-link>
-        <router-link class="back-link" to="/admin/audit">审计日志</router-link>
-        <router-link class="back-link" to="/admin/ai-config">AI 配置</router-link>
-        <router-link class="back-link" to="/">返回学习平台</router-link>
+      <div class="kpi-card">
+        <span class="kpi-label">今日学习活跃</span>
+        <strong class="kpi-value">{{ overview?.todayLearners ?? '—' }}</strong>
+        <span class="kpi-meta">今日背词 {{ overview?.todayLearnedWords ?? 0 }} · 累计 {{ overview?.totalLearnedWords ?? 0 }}</span>
       </div>
+      <router-link to="/admin/chapters" class="kpi-card kpi-link">
+        <span class="kpi-label">已发布章节</span>
+        <strong class="kpi-value">{{ overview?.publishedChapters ?? '—' }}</strong>
+        <span class="kpi-meta">点击管理关卡与章节 →</span>
+      </router-link>
+      <router-link to="/admin/words" class="kpi-card kpi-link">
+        <span class="kpi-label">词库总词条</span>
+        <strong class="kpi-value">{{ overview?.totalWords ?? '—' }}</strong>
+        <span class="kpi-meta">点击管理词库与批量导入 →</span>
+      </router-link>
+      <router-link to="/admin/scenarios" class="kpi-card kpi-link">
+        <span class="kpi-label">已发布 AVG 剧本</span>
+        <strong class="kpi-value">{{ overview?.publishedScenarios ?? '—' }}</strong>
+        <span class="kpi-meta">点击配置回合与 NPC →</span>
+      </router-link>
     </section>
 
-    <section class="access-panel" aria-label="当前后台用户">
-      <span class="access-mark" aria-hidden="true">A</span>
-      <div>
-        <p class="panel-label">{{ user?.role === 'manager' ? '当前运营人员' : '当前管理员' }}</p>
-        <strong>{{ username }}</strong>
-      </div>
-      <span class="access-status">
-        {{ user?.role === 'manager' ? '只读权限已验证' : '管理员权限已验证' }}
-      </span>
-    </section>
+    <div v-if="feedbackMessage" class="cms-alert cms-alert-success">
+      <span>{{ feedbackMessage }}</span>
+      <button type="button" class="cms-btn cms-btn-sm" @click="feedbackMessage = ''">关闭</button>
+    </div>
 
-    <!-- 六项核心指标放在用户列表前，帮助后台人员快速了解平台整体情况。 -->
-    <section class="overview-section" aria-labelledby="overview-title">
-      <div class="overview-heading">
-        <div>
-          <p class="panel-label">平台数据</p>
-          <h2 id="overview-title">管理概况</h2>
-        </div>
-        <div class="overview-refresh">
-          <span v-if="overview.date" class="overview-date">统计日期：{{ overview.date }}</span>
-          <button class="search-button" type="button" :disabled="overviewLoading" @click="loadOverview">
-            {{ overviewLoading ? '刷新中…' : '刷新统计' }}
-          </button>
-        </div>
+    <div v-if="errorMessage" class="cms-alert cms-alert-error" role="alert">
+      <span>{{ errorMessage }}</span>
+      <button type="button" class="cms-btn cms-btn-sm" @click="loadAll">重试</button>
+    </div>
+
+    <!-- 2. 用户列表面板 -->
+    <section class="cms-panel">
+      <div class="cms-panel-header">
+        <h2>用户账号管理</h2>
+        <span class="cms-hint">支持按用户名、邮箱、手机号搜索与角色/状态组合筛选</span>
       </div>
 
-      <p v-if="overviewError" class="error-message" role="alert">
-        {{ overviewError }}
-        <button type="button" class="text-button" @click="loadOverview">重试</button>
-      </p>
-
-      <div class="overview-grid" :aria-busy="overviewLoading">
-        <article v-for="metric in overviewMetrics" :key="metric.key" class="overview-card">
-          <span class="overview-label">{{ metric.label }}</span>
-          <strong>
-            {{ overviewError && !overview.date ? '—' : overviewLoading && !overview.date ? '…' : formatNumber(overview[metric.key]) }}
-          </strong>
-          <span class="overview-hint">{{ metric.hint }}</span>
-        </article>
-      </div>
-    </section>
-
-    <!-- 用户目录集中展示检索、分页和账号管理入口。 -->
-    <section class="users-section" aria-labelledby="users-title">
-      <div class="section-heading">
-        <div>
-          <p class="panel-label">账号目录</p>
-          <h2 id="users-title">平台用户 <span>{{ pagination.total }}</span></h2>
-        </div>
-        <form class="search-form" role="search" @submit.prevent="applySearch">
-          <label class="visually-hidden" for="user-search">搜索用户名、邮箱或手机号</label>
-          <input
-            id="user-search"
-            v-model="searchDraft"
-            type="search"
-            autocomplete="off"
-            placeholder="用户名、邮箱或手机号"
-          />
-          <button class="search-button" type="submit" :disabled="loading">搜索</button>
-        </form>
-      </div>
-
-      <p v-if="errorMessage" class="error-message" role="alert">
-        {{ errorMessage }}
-        <button type="button" class="text-button" @click="loadUsers">重试</button>
-      </p>
-
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">用户</th>
-              <th scope="col">角色</th>
-              <th scope="col">状态</th>
-              <th scope="col">累计学习词数</th>
-              <th scope="col">注册时间</th>
-              <th scope="col"><span class="visually-hidden">操作</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="loading">
-              <td class="table-message" colspan="6">正在加载用户…</td>
-            </tr>
-            <tr v-else-if="users.length === 0">
-              <td class="table-message" colspan="6">没有找到匹配的用户</td>
-            </tr>
-            <tr v-for="account in users" :key="account._id">
-              <td>
-                <button class="user-link" type="button" @click="openDetails(account._id)">
-                  <span class="user-name">{{ account.username }}</span>
-                  <span class="user-contact">{{ account.email || account.phone || '未填写联系方式' }}</span>
-                </button>
-              </td>
-              <td>{{ roleLabel(account.role) }}</td>
-              <td><span class="status" :class="`status-${account.status}`">{{ statusLabel(account.status) }}</span></td>
-              <td>{{ account.totalWords ?? account.cet4?.learnedWords ?? 0 }}</td>
-              <td>{{ formatDate(account.createdAt || account.createTime) }}</td>
-              <td class="actions-cell">
-                <button class="text-button" type="button" @click="openDetails(account._id)">详情</button>
-                <!-- manager 为只读角色，所以只有 admin 会看到启用/禁用按钮。 -->
-                <button
-                  v-if="user?.role === 'admin' && account.role === 'user' && account._id !== currentUserId"
-                  class="text-button"
-                  :class="account.status === 'disabled' ? 'enable-action' : 'disable-action'"
-                  type="button"
-                  :disabled="pendingUserId === account._id"
-                  @click="toggleStatus(account)"
-                >
-                  {{ pendingUserId === account._id ? '处理中…' : account.status === 'disabled' ? '启用' : '禁用' }}
-                </button>
-                <span v-else class="protected-label">{{ user?.role === 'manager' ? '只读' : '受保护' }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <footer class="pagination-bar">
-        <span>共 {{ pagination.total }} 个账号</span>
-        <div class="pagination-controls">
-          <button type="button" aria-label="上一页" :disabled="loading || pagination.page <= 1" @click="changePage(-1)">上一页</button>
-          <span>{{ pagination.page }} / {{ Math.max(pagination.totalPages, 1) }}</span>
-          <button type="button" aria-label="下一页" :disabled="loading || pagination.page >= pagination.totalPages" @click="changePage(1)">下一页</button>
-        </div>
-      </footer>
-    </section>
-
-    <!-- 详情面板单独请求完整资料，避免列表接口传输不需要的章节数据。 -->
-    <div v-if="selectedUser || detailLoading" class="detail-overlay" @click.self="closeDetails">
-      <section class="detail-panel" role="dialog" aria-modal="true" aria-labelledby="detail-title">
-        <header class="detail-heading">
-          <div>
-            <p class="panel-label">账号资料</p>
-            <h2 id="detail-title">{{ selectedUser?.username || '用户详情' }}</h2>
+      <div class="cms-panel-body">
+        <form class="cms-toolbar" @submit.prevent="applySearch">
+          <div class="cms-filters">
+            <input
+              v-model="searchDraft"
+              type="search"
+              class="cms-input search-input"
+              placeholder="搜索用户名 / 邮箱 / 手机号"
+            />
+            <select v-model="roleDraft" class="cms-select" aria-label="按角色筛选">
+              <option value="">全部角色</option>
+              <option value="user">普通学员 (user)</option>
+              <option value="manager">只读运营 (manager)</option>
+              <option value="admin">管理员 (admin)</option>
+            </select>
+            <select v-model="statusDraft" class="cms-select" aria-label="按状态筛选">
+              <option value="">全部状态</option>
+              <option value="active">正常 (active)</option>
+              <option value="disabled">已禁用 (disabled)</option>
+              <option value="pending">待验证 (pending)</option>
+            </select>
+            <button type="submit" class="cms-btn cms-btn-primary" :disabled="loading">查询</button>
+            <button type="button" class="cms-btn" :disabled="loading" @click="resetFilters">重置</button>
           </div>
-          <button class="close-button" type="button" aria-label="关闭详情" @click="closeDetails">×</button>
-        </header>
-        <p v-if="detailLoading" class="detail-loading">正在加载…</p>
-        <template v-else-if="selectedUser">
-          <dl class="detail-list">
-            <div><dt>账号角色</dt><dd>{{ roleLabel(selectedUser.role) }}</dd></div>
-            <div><dt>账号状态</dt><dd>{{ statusLabel(selectedUser.status) }}</dd></div>
-            <div><dt>邮箱</dt><dd>{{ selectedUser.email || '未填写' }}</dd></div>
-            <div><dt>手机号</dt><dd>{{ selectedUser.phone || '未填写' }}</dd></div>
-            <div><dt>注册时间</dt><dd>{{ formatDate(selectedUser.createdAt || selectedUser.createTime) }}</dd></div>
-            <div><dt>累计学习词数</dt><dd>{{ selectedUser.totalWords ?? selectedUser.cet4?.learnedWords ?? 0 }}</dd></div>
-            <div><dt>当前章节</dt><dd>{{ selectedUser.currentChapter || '未开始' }}</dd></div>
-            <div><dt>连续学习天数</dt><dd>{{ selectedUser.cet4?.streakDays ?? 0 }}</dd></div>
-            <div><dt>今日学习词数</dt><dd>{{ selectedUser.cet4?.todayStudiedWords ?? 0 }}</dd></div>
-          </dl>
-          <div v-if="selectedUser.chapters && Object.keys(selectedUser.chapters).length" class="chapter-progress">
-            <h3>章节进度</h3>
-            <div v-for="(chapter, chapterId) in selectedUser.chapters" :key="chapterId" class="chapter-row">
-              <strong>章节 {{ chapterId }}</strong>
-              <span>第 {{ chapter.level }} 关</span>
-              <span>{{ chapter.completedWords }} 个完成词</span>
+        </form>
+
+        <div class="cms-table-wrap">
+          <table class="cms-table">
+            <thead>
+              <tr>
+                <th>用户名</th>
+                <th>角色</th>
+                <th>状态</th>
+                <th>邮箱 / 手机号</th>
+                <th>当前章节</th>
+                <th>累计掌握词汇</th>
+                <th>注册时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="loading">
+                <td colspan="8" class="cms-empty">正在加载用户列表…</td>
+              </tr>
+              <tr v-else-if="users.length === 0">
+                <td colspan="8" class="cms-empty">暂无符合筛选条件的用户</td>
+              </tr>
+              <tr v-for="account in users" v-else :key="account._id">
+                <td>
+                  <div class="user-name-cell">
+                    <strong>{{ account.username }}</strong>
+                    <span v-if="isSelfAccount(account)" class="cms-badge cms-badge-blue">当前登录</span>
+                  </div>
+                </td>
+                <td>
+                  <span class="cms-badge" :class="roleBadgeClass(account.role)">
+                    {{ roleLabel(account.role) }}
+                  </span>
+                </td>
+                <td>
+                  <span class="cms-badge" :class="statusBadgeClass(account.status)">
+                    {{ statusLabel(account.status) }}
+                  </span>
+                </td>
+                <td>
+                  <div class="contact-cell">
+                    <span>{{ account.email || '—' }}</span>
+                    <small v-if="account.phone">{{ account.phone }}</small>
+                  </div>
+                </td>
+                <td>
+                  <span class="cms-badge cms-badge-slate">{{ account.currentChapter || 'A' }}</span>
+                </td>
+                <td>{{ account.totalWords ?? account.cet4?.learnedWords ?? 0 }}</td>
+                <td>{{ formatAdminDate(account.createdAt || account.createTime) }}</td>
+                <td>
+                  <div class="cms-actions-cell">
+                    <button type="button" class="cms-btn cms-btn-sm" @click="openDetails(account._id)">
+                      详情
+                    </button>
+                    <button
+                      v-if="isAdmin"
+                      type="button"
+                      class="cms-btn cms-btn-sm"
+                      @click="openEditModal(account)"
+                    >
+                      编辑
+                    </button>
+                    <button
+                      v-if="isAdmin && account.role === 'user' && !isSelfAccount(account)"
+                      type="button"
+                      class="cms-btn cms-btn-sm"
+                      :class="account.status === 'disabled' ? 'cms-btn-success' : 'cms-btn-danger'"
+                      :disabled="mutatingId === account._id"
+                      @click="openQuickStatusModal(account)"
+                    >
+                      {{ account.status === 'disabled' ? '启用' : '禁用' }}
+                    </button>
+                    <button
+                      v-if="isAdmin && !isSelfAccount(account)"
+                      type="button"
+                      class="cms-btn cms-btn-sm cms-btn-danger"
+                      :disabled="mutatingId === account._id"
+                      @click="openDeleteModal(account)"
+                    >
+                      删除
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <footer class="cms-pagination">
+          <span>共 {{ pagination.total }} 位用户 · 第 {{ pagination.page }} / {{ Math.max(pagination.totalPages, 1) }} 页</span>
+          <div class="cms-pagination-actions">
+            <button
+              type="button"
+              class="cms-btn cms-btn-sm"
+              :disabled="loading || pagination.page <= 1"
+              @click="changePage(-1)"
+            >
+              上一页
+            </button>
+            <button
+              type="button"
+              class="cms-btn cms-btn-sm"
+              :disabled="loading || pagination.page >= pagination.totalPages"
+              @click="changePage(1)"
+            >
+              下一页
+            </button>
+          </div>
+        </footer>
+      </div>
+    </section>
+
+    <!-- 3. 用户详情与章节进度弹窗 -->
+    <div v-if="detailOpen" class="cms-modal-backdrop" @click.self="closeDetails">
+      <div class="cms-modal cms-modal-lg" role="dialog" aria-modal="true" aria-label="用户详情">
+        <div class="cms-modal-header">
+          <h3>用户详情：{{ selectedUser?.username || '加载中…' }}</h3>
+          <button type="button" class="cms-btn cms-btn-sm" @click="closeDetails">关闭</button>
+        </div>
+        <div class="cms-modal-body">
+          <div v-if="detailLoading" class="cms-empty">正在读取用户详细档案…</div>
+          <template v-else-if="selectedUser">
+            <div class="detail-summary-grid">
+              <div class="detail-item">
+                <label>用户 ID</label>
+                <code>{{ selectedUser._id }}</code>
+              </div>
+              <div class="detail-item">
+                <label>角色 / 状态</label>
+                <span>{{ roleLabel(selectedUser.role) }} / {{ statusLabel(selectedUser.status) }}</span>
+              </div>
+              <div class="detail-item">
+                <label>邮箱 / 手机</label>
+                <span>{{ selectedUser.email || '未绑定' }} · {{ selectedUser.phone || '未绑定' }}</span>
+              </div>
+              <div class="detail-item">
+                <label>验证与连胜</label>
+                <span>{{ selectedUser.isVerified ? '已验证' : '未验证' }} · 连胜 {{ selectedUser.cet4?.streakDays ?? 0 }} 天</span>
+              </div>
+              <div class="detail-item">
+                <label>今日学习 / 累计词量</label>
+                <span>{{ selectedUser.cet4?.todayStudiedWords ?? 0 }} / {{ selectedUser.totalWords ?? selectedUser.cet4?.learnedWords ?? 0 }}</span>
+              </div>
+              <div class="detail-item">
+                <label>最近学习时间</label>
+                <span>{{ formatAdminDateTime(selectedUser.cet4?.lastStudyTime) }}</span>
+              </div>
+            </div>
+
+            <div class="detail-chapters">
+              <h4>章节闯关与 AVG Boss 战进度</h4>
+              <div v-if="!selectedUser.chapters || Object.keys(selectedUser.chapters).length === 0" class="cms-hint">
+                暂无章节进度记录
+              </div>
+              <div v-else class="cms-table-wrap">
+                <table class="cms-table">
+                  <thead>
+                    <tr>
+                      <th>章节</th>
+                      <th>当前关卡</th>
+                      <th>已完成词数</th>
+                      <th>AVG 星级 / 分数</th>
+                      <th>通关特权 (Exempted)</th>
+                      <th v-if="isAdmin">教务干预</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="(prog, chId) in selectedUser.chapters" :key="chId">
+                      <td><strong>{{ chId }}</strong></td>
+                      <td>Level {{ prog.level || 1 }}</td>
+                      <td>{{ prog.completedWords || 0 }}</td>
+                      <td>
+                        {{ prog.avgStars || 0 }} 星 / {{ prog.avgScore || 0 }} 分
+                        <small v-if="prog.avgPrestigeTier">({{ prog.avgPrestigeTier }})</small>
+                      </td>
+                      <td>
+                        <span class="cms-badge" :class="prog.privilegeExempted ? 'cms-badge-green' : 'cms-badge-slate'">
+                          {{ prog.privilegeExempted ? '已授予免修特权' : '常规修炼' }}
+                        </span>
+                      </td>
+                      <td v-if="isAdmin">
+                        <div class="cms-actions-cell">
+                          <button
+                            type="button"
+                            class="cms-btn cms-btn-sm"
+                            :disabled="mutatingId === selectedUser._id"
+                            @click="toggleUserPrivilege(selectedUser._id, String(chId), !prog.privilegeExempted)"
+                          >
+                            {{ prog.privilegeExempted ? '取消特权' : '授予特权' }}
+                          </button>
+                          <button
+                            type="button"
+                            class="cms-btn cms-btn-sm cms-btn-danger"
+                            :disabled="mutatingId === selectedUser._id"
+                            @click="resetUserChapterProgress(selectedUser._id, String(chId))"
+                          >
+                            重置进度
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </template>
+        </div>
+        <div class="cms-modal-footer">
+          <button type="button" class="cms-btn" @click="closeDetails">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. 新建 / 编辑用户弹窗 -->
+    <div v-if="formModalOpen" class="cms-modal-backdrop" @click.self="closeFormModal">
+      <form class="cms-modal" @submit.prevent="submitUserForm">
+        <div class="cms-modal-header">
+          <h3>{{ formMode === 'create' ? '新建平台用户' : `编辑用户：${formState.username}` }}</h3>
+          <button type="button" class="cms-btn cms-btn-sm" @click="closeFormModal">关闭</button>
+        </div>
+        <div class="cms-modal-body">
+          <div v-if="modalError" class="cms-alert cms-alert-error">{{ modalError }}</div>
+          <div class="cms-form-grid">
+            <div class="cms-form-field">
+              <label>用户名 *</label>
+              <input
+                v-model="formState.username"
+                class="cms-input"
+                required
+                minlength="2"
+                maxlength="32"
+                :disabled="formMode === 'edit'"
+                placeholder="2~32 位字符"
+              />
+            </div>
+
+            <div class="cms-form-field">
+              <label>{{ formMode === 'create' ? '初始密码 *' : '重置密码（留空不修改）' }}</label>
+              <input
+                v-model="formState.password"
+                type="password"
+                class="cms-input"
+                :required="formMode === 'create'"
+                minlength="6"
+                autocomplete="new-password"
+                placeholder="至少 6 位密码"
+              />
+            </div>
+
+            <div class="cms-form-field">
+              <label>系统角色</label>
+              <select
+                v-model="formState.role"
+                class="cms-select"
+                :disabled="formMode === 'edit' && editingIsSelf"
+              >
+                <option value="user">普通学员 (user)</option>
+                <option value="manager">只读运营 (manager)</option>
+                <option value="admin">超级管理员 (admin)</option>
+              </select>
+            </div>
+
+            <div class="cms-form-field">
+              <label>账号状态</label>
+              <select
+                v-model="formState.status"
+                class="cms-select"
+                :disabled="formMode === 'edit' && editingIsSelf"
+              >
+                <option value="active">正常 (active)</option>
+                <option value="disabled">已禁用 (disabled)</option>
+                <option value="pending">待验证 (pending)</option>
+              </select>
+            </div>
+
+            <div class="cms-form-field">
+              <label>绑定邮箱</label>
+              <input v-model="formState.email" type="email" class="cms-input" placeholder="可选，如 student@example.com" />
+            </div>
+
+            <div class="cms-form-field">
+              <label>绑定手机号</label>
+              <input v-model="formState.phone" class="cms-input" placeholder="可选，11 位手机号" />
+            </div>
+
+            <div class="cms-form-field">
+              <label>当前主线章节</label>
+              <select v-model="formState.currentChapter" class="cms-select">
+                <option v-for="ch in chapterOptions" :key="ch.chapterId" :value="ch.chapterId">
+                  {{ ch.chapterId }} - {{ ch.name }}
+                </option>
+              </select>
+            </div>
+
+            <div class="cms-form-field">
+              <label>邮箱/账号校验状态</label>
+              <select v-model="formState.isVerified" class="cms-select">
+                <option :value="true">已验证</option>
+                <option :value="false">未验证</option>
+              </select>
+            </div>
+
+            <div class="cms-form-field full">
+              <label>操作原因 / 审计备注</label>
+              <input
+                v-model="formState.reason"
+                class="cms-input"
+                maxlength="200"
+                placeholder="将写入管理审计日志（可选）"
+              />
             </div>
           </div>
-        </template>
-      </section>
+        </div>
+        <div class="cms-modal-footer">
+          <button type="button" class="cms-btn" @click="closeFormModal">取消</button>
+          <button type="submit" class="cms-btn cms-btn-primary" :disabled="submittingForm">
+            {{ submittingForm ? '保存中…' : (formMode === 'create' ? '确认创建' : '保存修改') }}
+          </button>
+        </div>
+      </form>
     </div>
-  </main>
+
+    <!-- 5. 原因确认弹窗（状态切换 / 删除用户） -->
+    <div v-if="confirmDialog" class="cms-modal-backdrop" @click.self="confirmDialog = null">
+      <form class="cms-modal" @submit.prevent="executeConfirmDialog">
+        <div class="cms-modal-header">
+          <h3>{{ confirmDialog.title }}</h3>
+          <button type="button" class="cms-btn cms-btn-sm" @click="confirmDialog = null">关闭</button>
+        </div>
+        <div class="cms-modal-body">
+          <p class="confirm-desc">{{ confirmDialog.description }}</p>
+          <div class="cms-form-field">
+            <label>操作原因（将记录在管理审计日志中）</label>
+            <input
+              v-model="confirmDialog.reason"
+              class="cms-input"
+              maxlength="200"
+              placeholder="例如：账号违规、测试账号清理等（可选）"
+            />
+          </div>
+        </div>
+        <div class="cms-modal-footer">
+          <button type="button" class="cms-btn" @click="confirmDialog = null">取消</button>
+          <button
+            type="submit"
+            class="cms-btn"
+            :class="confirmDialog.danger ? 'cms-btn-danger' : 'cms-btn-primary'"
+            :disabled="Boolean(mutatingId)"
+          >
+            {{ confirmDialog.confirmLabel }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </AdminLayout>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { getAdminOverview, getAdminUser, getAdminUsers, setAdminUserStatus } from '@/api/admin'
-import type { AdminOverview, AdminUser, AdminUserStatus } from '@/api/admin'
+import { computed, onMounted, ref } from 'vue'
+import AdminLayout from '@/components/admin/AdminLayout.vue'
+import {
+  createAdminUser,
+  deleteAdminUser,
+  getAdminOverview,
+  getAdminUser,
+  getAdminUsers,
+  setAdminUserStatus,
+  updateAdminUser
+} from '@/api/admin'
+import type { AdminOverview, AdminUser, AdminUserRole, AdminUserStatus } from '@/api/admin'
+import { getCmsChapters } from '@/api/adminCms'
+import type { CmsChapter } from '@/api/adminCms'
 import { user } from '@/stores/userStore'
+import {
+  extractArrayData,
+  extractPagedData,
+  formatAdminDate,
+  formatAdminDateTime,
+  getApiErrorMessage
+} from '@/utils/adminHelpers'
 
-const pageSize = 20
-// 当前后台账号的显示信息和 ID；currentUserId 用于避免在列表中操作自己。
-const username = user.value?.username || '管理员'
-const currentUserId = user.value?._id
-// 管理概况和用户列表分别加载，单个请求失败时不会影响另一个区域。
-const emptyOverview: AdminOverview = {
-  date: '',
-  totalUsers: 0,
-  activeAccounts: 0,
-  newUsersToday: 0,
-  todayLearners: 0,
-  todayLearnedWords: 0,
-  totalLearnedWords: 0
-}
-const overview = ref<AdminOverview>({ ...emptyOverview })
-const overviewLoading = ref(false)
-const overviewError = ref('')
-const overviewMetrics: { key: keyof Omit<AdminOverview, 'date'>; label: string; hint: string }[] = [
-  { key: 'totalUsers', label: '账号总数', hint: '平台注册账号' },
-  { key: 'activeAccounts', label: '正常账号', hint: '当前可正常使用' },
-  { key: 'newUsersToday', label: '今日新增', hint: '今天注册的账号' },
-  { key: 'todayLearners', label: '今日学习人数', hint: '今天有学习记录的用户' },
-  { key: 'todayLearnedWords', label: '今日学习词数', hint: '学习记录中的今日词数' },
-  { key: 'totalLearnedWords', label: '累计学习词数', hint: '所有用户累计词数' }
-]
-// searchDraft 是输入框内容；search 是实际提交给接口的关键词。
-const searchDraft = ref('')
-const search = ref('')
-// 页面状态：列表、请求状态、错误信息和详情弹窗数据。
+const pageSize = 15
+const overview = ref<AdminOverview | null>(null)
 const users = ref<AdminUser[]>([])
+const chapters = ref<CmsChapter[]>([])
 const loading = ref(false)
-const errorMessage = ref('')
-const pendingUserId = ref('')
-const selectedUser = ref<AdminUser | null>(null)
+const detailOpen = ref(false)
 const detailLoading = ref(false)
+const selectedUser = ref<AdminUser | null>(null)
+const mutatingId = ref('')
+const errorMessage = ref('')
+const feedbackMessage = ref('')
+
+const searchDraft = ref('')
+const roleDraft = ref('')
+const statusDraft = ref('')
+const searchApplied = ref('')
+const roleApplied = ref('')
+const statusApplied = ref('')
 const pagination = ref({ page: 1, pageSize, total: 0, totalPages: 0 })
 
-// 优先展示服务端返回的业务错误，网络或未知错误则使用统一提示。
-function errorText(error: unknown): string {
-  const responseMessage = (error as { response?: { data?: { message?: string } } })
-    .response?.data?.message
-  return responseMessage || '请求失败，请稍后重试'
+const isAdmin = computed(() => user.value?.role === 'admin')
+
+const chapterOptions = computed(() => {
+  if (chapters.value.length > 0) return chapters.value
+  return [
+    { chapterId: 'A', name: '酒店大堂入住谈判' } as CmsChapter,
+    { chapterId: 'B', name: '机场值机与行李托运' } as CmsChapter
+  ]
+})
+
+// 新建 / 编辑用户弹窗状态
+const formModalOpen = ref(false)
+const formMode = ref<'create' | 'edit'>('create')
+const editingUserId = ref('')
+const editingIsSelf = ref(false)
+const submittingForm = ref(false)
+const modalError = ref('')
+const formState = ref({
+  username: '',
+  password: '',
+  role: 'user' as AdminUserRole,
+  status: 'active' as AdminUserStatus,
+  email: '',
+  phone: '',
+  currentChapter: 'A',
+  isVerified: true,
+  reason: ''
+})
+
+// 二次确认弹窗状态
+const confirmDialog = ref<{
+  type: 'status' | 'delete'
+  account: AdminUser
+  nextStatus?: 'active' | 'disabled'
+  title: string
+  description: string
+  confirmLabel: string
+  danger: boolean
+  reason: string
+} | null>(null)
+
+function isSelfAccount(account: Pick<AdminUser, '_id' | 'username'>) {
+  const selfId = user.value?.id || (user.value as { _id?: string } | null)?._id
+  if (selfId && String(selfId) === String(account._id)) return true
+  return Boolean(user.value?.username && user.value.username === account.username)
 }
 
-// 请求服务端计算好的统计结果，并在失败时显示可重试的错误信息。
+function roleLabel(role?: string) {
+  if (role === 'admin') return '管理员'
+  if (role === 'manager') return '运营只读'
+  return '普通用户'
+}
+
+function roleBadgeClass(role?: string) {
+  if (role === 'admin') return 'cms-badge-blue'
+  if (role === 'manager') return 'cms-badge-amber'
+  return 'cms-badge-slate'
+}
+
+function statusLabel(status?: string) {
+  if (status === 'disabled') return '已禁用'
+  if (status === 'pending') return '待验证'
+  return '正常'
+}
+
+function statusBadgeClass(status?: string) {
+  if (status === 'disabled') return 'cms-badge-red'
+  if (status === 'pending') return 'cms-badge-amber'
+  return 'cms-badge-green'
+}
+
 async function loadOverview() {
-  overviewLoading.value = true
-  overviewError.value = ''
+  const res = await getAdminOverview()
+  overview.value = res.data.data
+}
+
+async function loadChaptersList() {
   try {
-    const response = await getAdminOverview()
-    overview.value = response.data.data
-  } catch (error) {
-    overviewError.value = errorText(error)
-  } finally {
-    overviewLoading.value = false
+    const res = await getCmsChapters()
+    chapters.value = extractArrayData<CmsChapter>(res.data)
+  } catch {
+    // 章节下拉回退默认列表，不阻塞用户管理主流程
   }
 }
 
-// 使用中文区域格式显示千位分隔符，方便快速阅读较大的统计数值。
-function formatNumber(value: number): string {
-  return value.toLocaleString('zh-CN')
-}
-
-// 根据当前搜索词和页码读取列表，同时接收服务端分页元数据。
 async function loadUsers() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const response = await getAdminUsers({
-      search: search.value,
+    const res = await getAdminUsers({
+      search: searchApplied.value || undefined,
+      role: roleApplied.value || undefined,
+      status: statusApplied.value || undefined,
       page: pagination.value.page,
       pageSize
     })
-    users.value = response.data.data || []
-    pagination.value = response.data.pagination || {
-      page: 1,
-      pageSize,
-      total: users.value.length,
-      totalPages: users.value.length ? 1 : 0
-    }
+    const parsed = extractPagedData<AdminUser>(res.data, pageSize)
+    users.value = parsed.items
+    pagination.value = parsed.pagination
   } catch (error) {
-    errorMessage.value = errorText(error)
+    errorMessage.value = getApiErrorMessage(error, '加载用户列表失败')
   } finally {
     loading.value = false
   }
 }
 
-// 新检索从第一页开始，避免当前页超出新结果的页数范围。
+async function loadAll() {
+  errorMessage.value = ''
+  try {
+    await Promise.all([loadOverview(), loadUsers(), loadChaptersList()])
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error, '加载后台概览失败')
+  }
+}
+
 function applySearch() {
-  search.value = searchDraft.value.trim()
+  searchApplied.value = searchDraft.value.trim()
+  roleApplied.value = roleDraft.value
+  statusApplied.value = statusDraft.value
   pagination.value.page = 1
   loadUsers()
 }
 
-// 翻页按钮会在边界禁用；具体分页仍由服务端执行。
+function resetFilters() {
+  searchDraft.value = ''
+  roleDraft.value = ''
+  statusDraft.value = ''
+  applySearch()
+}
+
 function changePage(offset: number) {
   pagination.value.page += offset
   loadUsers()
 }
 
-// 详情按需加载，减少列表首屏的数据量。
 async function openDetails(userId: string) {
+  detailOpen.value = true
   detailLoading.value = true
   selectedUser.value = null
   try {
-    const response = await getAdminUser(userId)
-    selectedUser.value = response.data.data
+    const res = await getAdminUser(userId)
+    selectedUser.value = res.data.data
   } catch (error) {
-    errorMessage.value = errorText(error)
+    errorMessage.value = getApiErrorMessage(error, '获取用户详情失败')
+    detailOpen.value = false
   } finally {
     detailLoading.value = false
   }
 }
 
 function closeDetails() {
+  detailOpen.value = false
   selectedUser.value = null
   detailLoading.value = false
 }
 
-// 修改状态前二次确认，并同步更新列表和已打开的详情。
-// 后端还会独立验证 admin 权限，不能只依赖这里隐藏按钮。
-async function toggleStatus(account: AdminUser) {
-  const nextStatus: 'active' | 'disabled' = account.status === 'disabled' ? 'active' : 'disabled'
-  const actionLabel = nextStatus === 'disabled' ? '禁用' : '启用'
-  if (!window.confirm(`确定${actionLabel}用户“${account.username}”吗？`)) return
-  // 原因会写入审计日志；取消输入框则放弃这次操作。
-  const reason = window.prompt(`请填写${actionLabel}原因（可选，会记录到审计日志）`, '')
-  if (reason === null) return
+function openCreateModal() {
+  formMode.value = 'create'
+  editingUserId.value = ''
+  editingIsSelf.value = false
+  modalError.value = ''
+  formState.value = {
+    username: '',
+    password: '',
+    role: 'user',
+    status: 'active',
+    email: '',
+    phone: '',
+    currentChapter: chapterOptions.value[0]?.chapterId || 'A',
+    isVerified: true,
+    reason: ''
+  }
+  formModalOpen.value = true
+}
 
-  pendingUserId.value = account._id
-  errorMessage.value = ''
+function openEditModal(account: AdminUser) {
+  formMode.value = 'edit'
+  editingUserId.value = account._id
+  editingIsSelf.value = isSelfAccount(account)
+  modalError.value = ''
+  formState.value = {
+    username: account.username,
+    password: '',
+    role: account.role || 'user',
+    status: account.status || 'active',
+    email: account.email || '',
+    phone: account.phone || '',
+    currentChapter: account.currentChapter || 'A',
+    isVerified: account.isVerified !== false,
+    reason: ''
+  }
+  formModalOpen.value = true
+}
+
+function closeFormModal() {
+  formModalOpen.value = false
+  modalError.value = ''
+}
+
+async function submitUserForm() {
+  submittingForm.value = true
+  modalError.value = ''
   try {
-    const response = await setAdminUserStatus(account._id, nextStatus, reason.trim())
-    const updatedStatus = response.data.data.status as AdminUserStatus
-    const target = users.value.find(item => item._id === account._id)
-    if (target) target.status = updatedStatus
-    if (selectedUser.value?._id === account._id) selectedUser.value.status = updatedStatus
-    // 状态改变会影响正常账号数，因此同步刷新概况卡片。
-    await loadOverview()
+    if (formMode.value === 'create') {
+      await createAdminUser({
+        username: formState.value.username.trim(),
+        password: formState.value.password,
+        role: formState.value.role,
+        status: formState.value.status,
+        email: formState.value.email.trim(),
+        phone: formState.value.phone.trim(),
+        currentChapter: formState.value.currentChapter,
+        isVerified: formState.value.isVerified,
+        reason: formState.value.reason.trim()
+      })
+      feedbackMessage.value = `用户 "${formState.value.username.trim()}" 创建成功`
+    } else {
+      await updateAdminUser(editingUserId.value, {
+        email: formState.value.email.trim(),
+        phone: formState.value.phone.trim(),
+        role: formState.value.role,
+        status: formState.value.status,
+        currentChapter: formState.value.currentChapter,
+        isVerified: formState.value.isVerified,
+        ...(formState.value.password ? { newPassword: formState.value.password } : {}),
+        reason: formState.value.reason.trim()
+      })
+      feedbackMessage.value = `用户 "${formState.value.username}" 信息已更新`
+    }
+    formModalOpen.value = false
+    await Promise.all([loadOverview(), loadUsers()])
   } catch (error) {
-    errorMessage.value = errorText(error)
+    modalError.value = getApiErrorMessage(error, '保存用户信息失败')
   } finally {
-    pendingUserId.value = ''
+    submittingForm.value = false
   }
 }
 
-// 早期账号可能没有角色/状态字段，后端已按默认值补齐，这里再兜一层避免空白。
-function roleLabel(role: AdminUser['role']): string {
-  return { user: '普通用户', manager: '运营人员', admin: '管理员' }[role] || '普通用户'
+function openQuickStatusModal(account: AdminUser) {
+  const nextStatus: 'active' | 'disabled' = account.status === 'disabled' ? 'active' : 'disabled'
+  confirmDialog.value = {
+    type: 'status',
+    account,
+    nextStatus,
+    title: nextStatus === 'disabled' ? '确认禁用账号' : '确认启用账号',
+    description:
+      nextStatus === 'disabled'
+        ? `禁用后用户 "${account.username}" 将立即无法登录学习平台。`
+        : `确定重新启用用户 "${account.username}" 的登录权限吗？`,
+    confirmLabel: nextStatus === 'disabled' ? '确认禁用' : '确认启用',
+    danger: nextStatus === 'disabled',
+    reason: ''
+  }
 }
 
-function statusLabel(status: AdminUserStatus): string {
-  return { active: '正常', disabled: '已禁用', pending: '待审核' }[status] || '正常'
+function openDeleteModal(account: AdminUser) {
+  confirmDialog.value = {
+    type: 'delete',
+    account,
+    title: '确认删除用户',
+    description: `即将永久删除账号 "${account.username}" 及其学习档案记录，此操作不可恢复。`,
+    confirmLabel: '确认删除',
+    danger: true,
+    reason: ''
+  }
 }
 
-function formatDate(value?: string): string {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('zh-CN')
+async function executeConfirmDialog() {
+  if (!confirmDialog.value) return
+  const dialog = confirmDialog.value
+  mutatingId.value = dialog.account._id
+  errorMessage.value = ''
+  try {
+    if (dialog.type === 'status' && dialog.nextStatus) {
+      await setAdminUserStatus(dialog.account._id, dialog.nextStatus, dialog.reason.trim())
+      feedbackMessage.value = `账号 "${dialog.account.username}" 已${dialog.nextStatus === 'disabled' ? '禁用' : '启用'}`
+    } else if (dialog.type === 'delete') {
+      await deleteAdminUser(dialog.account._id, dialog.reason.trim())
+      feedbackMessage.value = `账号 "${dialog.account.username}" 已删除`
+      if (selectedUser.value?._id === dialog.account._id) {
+        closeDetails()
+      }
+    }
+    confirmDialog.value = null
+    await Promise.all([loadOverview(), loadUsers()])
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error, '操作失败')
+    confirmDialog.value = null
+  } finally {
+    mutatingId.value = ''
+  }
 }
 
-// 组件显示后并行加载概况和第一页用户数据。
-onMounted(() => {
-  loadOverview()
-  loadUsers()
-})
+async function toggleUserPrivilege(userId: string, chapterId: string, nextValue: boolean) {
+  mutatingId.value = userId
+  try {
+    const res = await updateAdminUser(userId, {
+      privilegeChapterId: chapterId,
+      privilegeExempted: nextValue,
+      reason: `后台切换章节 ${chapterId} 免修特权为 ${nextValue ? '开启' : '关闭'}`
+    })
+    selectedUser.value = res.data.data
+    feedbackMessage.value = `已更新章节 ${chapterId} 免修特权`
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error, '切换免修特权失败')
+  } finally {
+    mutatingId.value = ''
+  }
+}
+
+async function resetUserChapterProgress(userId: string, chapterId: string) {
+  if (!window.confirm(`确定重置该用户在章节 ${chapterId} 的所有关卡和 AVG 星级记录吗？`)) return
+  mutatingId.value = userId
+  try {
+    const res = await updateAdminUser(userId, {
+      resetChapterId: chapterId,
+      reason: `后台重置章节 ${chapterId} 进度`
+    })
+    selectedUser.value = res.data.data
+    feedbackMessage.value = `已重置章节 ${chapterId} 进度`
+  } catch (error) {
+    errorMessage.value = getApiErrorMessage(error, '重置章节进度失败')
+  } finally {
+    mutatingId.value = ''
+  }
+}
+
+onMounted(loadAll)
 </script>
 
 <style scoped>
-.admin-page {
-  width: min(1180px, calc(100% - 40px));
-  min-height: calc(100vh - 72px);
-  margin: 0 auto;
-  padding: 48px 0 72px;
-  color: #20312c;
-}
-
-.admin-heading,
-.section-heading,
-.detail-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 24px;
-}
-
-.heading-actions {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 10px;
-}
-
-.admin-heading {
-  padding-bottom: 28px;
-  border-bottom: 1px solid #dce6df;
-}
-
-.eyebrow,
-.panel-label {
-  margin: 0;
-  color: #64776e;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-h1 {
-  margin: 10px 0 8px;
-  font-size: 34px;
-  line-height: 1.15;
-}
-
-.intro {
-  margin: 0;
-  color: #64776e;
-  line-height: 1.65;
-}
-
-.back-link,
-.search-button {
-  flex: 0 0 auto;
-  padding: 10px 14px;
-  border: 1px solid #cbd9d1;
-  border-radius: 6px;
-  background: #fff;
-  color: #205e4d;
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.back-link:hover,
-.search-button:hover:not(:disabled) {
-  background: #eaf3ed;
-}
-
-.access-panel {
-  display: flex;
-  align-items: center;
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 14px;
-  margin: 22px 0 36px;
-  padding: 16px 18px;
-  border: 1px solid #dce6df;
-  border-radius: 8px;
-  background: #fff;
-}
-
-.access-mark {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border-radius: 50%;
-  background: #dff0e5;
-  color: #205e4d;
-  font-weight: 800;
-}
-
-.access-panel strong {
-  display: block;
-  margin-top: 4px;
-  font-size: 15px;
-}
-
-.access-status {
-  margin-left: auto;
-  color: #287451;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.overview-section {
-  margin: 0 0 36px;
-}
-
-.overview-heading,
-.overview-refresh {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-}
-
-.overview-heading {
-  margin-bottom: 16px;
-}
-
-.overview-heading h2 {
-  margin-top: 7px;
-}
-
-.overview-refresh {
-  flex: 0 0 auto;
-}
-
-.overview-date,
-.overview-hint {
-  color: #78877f;
-  font-size: 12px;
-}
-
-.overview-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.overview-card {
-  display: grid;
-  min-height: 126px;
-  align-content: space-between;
-  gap: 10px;
-  padding: 18px;
-  border: 1px solid #dce6df;
-  border-radius: 8px;
-  background: #fff;
-}
-
-.overview-label {
-  color: #64776e;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.overview-card strong {
-  color: #205e4d;
-  font-size: 30px;
-  line-height: 1.1;
-}
-
-.section-heading {
-  align-items: center;
   margin-bottom: 18px;
 }
 
-h2 {
-  margin: 7px 0 0;
-  font-size: 22px;
-}
-
-h2 span {
-  margin-left: 6px;
-  color: #718078;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.search-form {
+.kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 16px 18px;
   display: flex;
-  width: min(420px, 100%);
-  gap: 8px;
-}
-
-.search-form input {
-  min-width: 0;
-  flex: 1;
-  padding: 10px 12px;
-  border: 1px solid #cbd9d1;
-  border-radius: 6px;
-  background: #fff;
-  color: #20312c;
-  font: inherit;
-}
-
-.search-form input:focus {
-  border-color: #29896c;
-  outline: 2px solid #cce8dc;
-}
-
-.search-button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.table-scroll {
-  overflow-x: auto;
-  border: 1px solid #dce6df;
-  border-radius: 8px;
-  background: #fff;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-  white-space: nowrap;
-}
-
-th,
-td {
-  padding: 13px 16px;
-  border-bottom: 1px solid #edf1ee;
-  font-size: 13px;
-}
-
-th {
-  background: #f3f7f3;
-  color: #64776e;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.user-link {
-  display: grid;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
+  flex-direction: column;
+  gap: 6px;
+  text-decoration: none;
   color: inherit;
-  text-align: left;
-  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, transform 0.15s ease;
 }
 
-.user-name {
-  color: #205e4d;
+.kpi-link:hover {
+  border-color: #93c5fd;
+  transform: translateY(-1px);
+}
+
+.kpi-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.kpi-value {
+  font-size: 26px;
   font-weight: 700;
+  color: #0f172a;
+  line-height: 1.1;
 }
 
-.user-contact {
-  color: #78877f;
+.kpi-meta {
   font-size: 12px;
+  color: #64748b;
 }
 
-.status {
-  display: inline-block;
-  padding: 4px 8px;
-  border-radius: 4px;
-  background: #edf1ee;
-  color: #5c6962;
-  font-size: 12px;
+.search-input {
+  min-width: 220px;
+  flex: 1;
+  max-width: 320px;
 }
 
-.status-active {
-  background: #e6f4eb;
-  color: #287451;
-}
-
-.status-disabled {
-  background: #fff0ed;
-  color: #ad493b;
-}
-
-.actions-cell {
-  text-align: right;
-}
-
-.text-button {
-  padding: 4px 6px;
-  border: 0;
-  background: transparent;
-  color: #205e4d;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.text-button:disabled {
-  cursor: wait;
-  opacity: 0.55;
-}
-
-.disable-action {
-  color: #ad493b;
-}
-
-.enable-action {
-  color: #287451;
-}
-
-.protected-label {
-  padding: 4px 6px;
-  color: #78877f;
-  font-size: 12px;
-}
-
-.table-message {
-  height: 112px;
-  color: #78877f;
-  text-align: center;
-}
-
-.pagination-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 14px 2px;
-  color: #64776e;
-  font-size: 13px;
-}
-
-.pagination-controls {
+.user-name-cell {
   display: flex;
   align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.contact-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.contact-cell small {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.detail-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+  margin-bottom: 18px;
 }
 
-.pagination-controls button {
-  padding: 7px 10px;
-  border: 1px solid #cbd9d1;
-  border-radius: 5px;
-  background: #fff;
-  color: #205e4d;
-  cursor: pointer;
-}
-
-.pagination-controls button:disabled {
-  color: #9ba8a0;
-  cursor: not-allowed;
-}
-
-.error-message {
-  margin: 0 0 12px;
-  color: #ad493b;
-  font-size: 14px;
-}
-
-.detail-overlay {
-  position: fixed;
-  z-index: 300;
-  inset: 0;
+.detail-item {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
   display: flex;
-  justify-content: flex-end;
-  background: rgb(22 35 30 / 38%);
+  flex-direction: column;
+  gap: 4px;
 }
 
-.detail-panel {
-  width: min(480px, 100%);
-  height: 100%;
-  overflow-y: auto;
-  padding: 32px;
-  background: #fffdf8;
-  box-shadow: -12px 0 40px rgb(22 35 30 / 16%);
+.detail-item label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
 }
 
-.detail-heading {
-  align-items: flex-start;
-  padding-bottom: 20px;
-  border-bottom: 1px solid #dce6df;
+.detail-item span,
+.detail-item code {
+  font-size: 13px;
+  color: #0f172a;
+  word-break: break-all;
 }
 
-.close-button {
-  width: 34px;
-  height: 34px;
-  border: 1px solid #dce6df;
-  border-radius: 5px;
-  background: #fff;
-  color: #20312c;
-  font-size: 22px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.detail-list {
-  margin: 8px 0 0;
-}
-
-.detail-list div,
-.chapter-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 13px 0;
-  border-bottom: 1px solid #edf1ee;
+.detail-chapters h4 {
+  margin: 0 0 10px;
   font-size: 14px;
+  color: #0f172a;
 }
 
-.detail-list dt {
-  color: #64776e;
+.confirm-desc {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: #334155;
 }
 
-.detail-list dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-
-.chapter-progress {
-  margin-top: 28px;
-}
-
-.chapter-progress h3 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
-.chapter-row span {
-  color: #64776e;
-}
-
-.detail-loading {
-  padding: 24px 0;
-  color: #64776e;
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  clip-path: inset(50%);
-}
-
-@media (max-width: 700px) {
-  .admin-page {
-    width: min(100% - 28px, 560px);
-    padding-top: 30px;
-  }
-
-  .admin-heading,
-  .section-heading,
-  .overview-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .overview-refresh {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .overview-grid {
+@media (max-width: 1180px) {
+  .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
   }
 
-  .overview-card {
-    min-height: 112px;
-    padding: 14px;
+  .detail-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  .overview-card strong {
-    font-size: 25px;
-  }
-
-  h1 {
-    font-size: 30px;
-  }
-
-  .search-form {
-    width: 100%;
-  }
-
-  .access-panel {
-    flex-wrap: wrap;
-  }
-
-  .access-status {
-    width: 100%;
-    margin-left: 54px;
-  }
-
-  .detail-panel {
-    padding: 24px 20px;
+@media (max-width: 640px) {
+  .kpi-grid,
+  .detail-summary-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

@@ -187,6 +187,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getUserInfo, switchChapter } from '@/api/auth'
+import { getPublishedChapters } from '@/api/chapters'
 import AvgRoleplayHistoryPanel from '@/components/avg/AvgRoleplayHistoryPanel.vue'
 import { toast } from '@/utils/toastService'
 
@@ -206,7 +207,7 @@ const levelSteps = [
   { key: 'coverP', index: 5, name: '礼宾实战', desc: '与 AI 热身完成对话任务' }
 ]
 
-const CHAPTERS_META = [
+const CHAPTERS_META = ref([
   {
     id: 'A',
     name: '希尔顿酒店 · 午夜预订危机',
@@ -227,10 +228,10 @@ const CHAPTERS_META = [
     bossAvatar: '🍷',
     scenarioId: 'scenario_restaurant_01'
   }
-]
+])
 
 const activeChapterMeta = computed(() => {
-  return CHAPTERS_META.find(c => c.id === currentChapterId.value) || CHAPTERS_META[0]
+  return CHAPTERS_META.value.find(c => c.id === currentChapterId.value) || CHAPTERS_META.value[0]
 })
 
 const getChapterData = (chapterId) => {
@@ -307,7 +308,7 @@ const enterLevelDirectly = (levelKey) => {
 }
 
 const enterBossBattle = (chapterId = currentChapterId.value) => {
-  const meta = CHAPTERS_META.find(c => c.id === chapterId) || CHAPTERS_META[0]
+  const meta = CHAPTERS_META.value.find(c => c.id === chapterId) || CHAPTERS_META.value[0]
   router.push({
     path: '/avg-test',
     query: { scenarioId: meta.scenarioId, chapter: chapterId, runMode: 'standard', from: 'adventure-hub' }
@@ -315,7 +316,7 @@ const enterBossBattle = (chapterId = currentChapterId.value) => {
 }
 
 const enterBlindListening = (chapterId = currentChapterId.value) => {
-  const meta = CHAPTERS_META.find(c => c.id === chapterId) || CHAPTERS_META[0]
+  const meta = CHAPTERS_META.value.find(c => c.id === chapterId) || CHAPTERS_META.value[0]
   router.push({
     path: '/avg-test',
     query: { scenarioId: meta.scenarioId, chapter: chapterId, runMode: 'ng_plus', from: 'adventure-hub' }
@@ -329,7 +330,7 @@ const selectAndSwitchChapter = async (chapterId) => {
     const data = res.data || res
     if (data.code === 200) {
       currentChapterId.value = chapterId
-      toast.success(`已切换至${CHAPTERS_META.find(c => c.id === chapterId)?.shortName || '新场景'}`)
+      toast.success(`已切换至${CHAPTERS_META.value.find(c => c.id === chapterId)?.shortName || '新场景'}`)
       await fetchUserData()
     } else {
       toast.error(data.message || '切换场景失败')
@@ -341,6 +342,27 @@ const selectAndSwitchChapter = async (chapterId) => {
 
 const goToChapterSelection = () => {
   router.push('/chapters')
+}
+
+const fetchPublishedChapters = async () => {
+  try {
+    const res = await getPublishedChapters()
+    const list = Array.isArray(res.data?.data) ? res.data.data : []
+    if (list.length > 0) {
+      CHAPTERS_META.value = list.map(ch => ({
+        id: ch.chapterId,
+        name: ch.storyTitle || ch.name,
+        shortName: ch.shortName || ch.name,
+        description: ch.description || '',
+        bossName: ch.bossName || 'Arthur',
+        bossRole: ch.bossRole || '',
+        bossAvatar: ch.bossAvatar || '👔',
+        scenarioId: ch.avgScenarioId || `scenario_${String(ch.chapterId || 'a').toLowerCase()}_01`
+      }))
+    }
+  } catch (error) {
+    console.warn('加载动态场景失败，已回退默认配置:', error)
+  }
 }
 
 const fetchUserData = async () => {
@@ -356,7 +378,7 @@ const fetchUserData = async () => {
 }
 
 onMounted(() => {
-  fetchUserData()
+  Promise.all([fetchPublishedChapters(), fetchUserData()])
 })
 </script>
 

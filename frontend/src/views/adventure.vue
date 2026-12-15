@@ -336,6 +336,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getUserInfo, changeInfo, switchChapter } from '@/api/auth'
+import { getPublishedChapters } from '@/api/chapters'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { getReviewWords, submitBatchWordReview } from '@/api/word'
 import { saveAdventureAttempt, getChapterWordAssessments } from '@/api/adventure'
@@ -370,9 +371,30 @@ const questionAnswersKey = computed(() => {
 })
 const currentChapter = ref('A') // 当前章节
 const chapters = ref({
-  A: { name: '酒店场景', scenario: 'hotel', color: '#4A90E2' },
-  B: { name: '餐厅场景', scenario: 'restaurant', color: '#F5A623' }
+  A: { name: '酒店场景', scenario: 'hotel', color: '#4A90E2', avgScenarioId: 'scenario_hotel_01' },
+  B: { name: '餐厅场景', scenario: 'restaurant', color: '#F5A623', avgScenarioId: 'scenario_restaurant_01' }
 })
+
+const loadPublishedChapters = async () => {
+  try {
+    const res = await getPublishedChapters()
+    const list = Array.isArray(res.data?.data) ? res.data.data : []
+    if (list.length > 0) {
+      const nextMap = {}
+      for (const ch of list) {
+        nextMap[ch.chapterId] = {
+          name: ch.shortName || ch.name,
+          scenario: ch.scenario,
+          color: ch.color || '#4A90E2',
+          avgScenarioId: ch.avgScenarioId || `scenario_${String(ch.chapterId || 'a').toLowerCase()}_01`
+        }
+      }
+      chapters.value = nextMap
+    }
+  } catch (error) {
+    console.warn('动态章节读取失败，保留默认配置:', error)
+  }
+}
 
 const levelSteps = [
   {
@@ -1650,16 +1672,18 @@ const startNextLevel = () => {
 
 const goToStory = () => {
   if (!isChapterCompleted.value) return
-  if (currentChapterId.value === 'A') {
-    router.push({
-      path: '/avg-test',
-      query: { scenarioId: 'scenario_hotel_01', chapter: 'A', runMode: 'standard', from: 'adventure' }
-    })
-    return
-  }
+  const meta = chapters.value[currentChapterId.value]
+  const fallbackScenarioId = currentChapterId.value === 'A'
+    ? 'scenario_hotel_01'
+    : `scenario_${currentChapterId.value.toLowerCase()}_01`
   router.push({
     path: '/avg-test',
-    query: { scenarioId: `scenario_${currentChapterId.value.toLowerCase()}_01`, chapter: currentChapterId.value, runMode: 'standard', from: 'adventure' }
+    query: {
+      scenarioId: meta?.avgScenarioId || fallbackScenarioId,
+      chapter: currentChapterId.value,
+      runMode: 'standard',
+      from: 'adventure'
+    }
   })
 }
 
@@ -1741,7 +1765,7 @@ onBeforeRouteLeave(async () => {
 // 页面加载时获取用户信息
 onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
-  await loadUserInfo()
+  await Promise.all([loadPublishedChapters(), loadUserInfo()])
 
   // 检查预加载题目
   checkPreloadedQuestions()

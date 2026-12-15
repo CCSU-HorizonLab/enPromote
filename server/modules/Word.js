@@ -37,6 +37,8 @@ let wordSchema = new mongoose.Schema({
     chapter: {
         type: String,
         required: true,
+        uppercase: true,
+        trim: true,
         default: 'A'
     },
     // 场景类型
@@ -44,6 +46,19 @@ let wordSchema = new mongoose.Schema({
         type: String,
         required: true,
         default: 'hotel'
+    },
+    // 场景例句与实战角色标签（供 CMS 与模块 A/B 对齐使用）
+    example: {
+        type: String,
+        default: ''
+    },
+    combatRole: {
+        type: String,
+        default: ''
+    },
+    sortOrder: {
+        type: Number,
+        default: 0
     },
     // 创建时间
     createTime: {

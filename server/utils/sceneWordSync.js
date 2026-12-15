@@ -1,6 +1,7 @@
 const Word = require('../modules/Word');
 const UserWord = require('../modules/UserWord');
 const { getSceneWordBank, findSceneWord } = require('../config/sceneVocabularies');
+const cmsContentService = require('../services/cmsContentService');
 
 /**
  * 构建带场景词元的完整 Word 文档（如果不存在则创建，若旧记录缺释义/音标/场景则升级补全）
@@ -132,7 +133,7 @@ async function syncUserWordsForScene({
   dueNow = true
 }) {
   const upperChapter = String(chapter || 'A').toUpperCase();
-  const bank = getSceneWordBank(upperChapter) || [];
+  const bank = (await cmsContentService.getChapterWordsForLearning(upperChapter)) || getSceneWordBank(upperChapter) || [];
 
   const normalizedTargets = [];
   const seen = new Set();
