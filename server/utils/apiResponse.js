@@ -77,7 +77,9 @@ function normalizeApiResponse(body, statusCode = 200, query = {}) {
         message: typeof source.message === 'string'
             ? source.message
             : success ? '操作成功' : '请求失败',
-        code
+        code,
+        // 分页/增量查询（如日志加载更多）通过顶层 hasMore 告知是否还有更早数据。
+        ...(typeof source.hasMore === 'boolean' ? { hasMore: source.hasMore } : {})
     };
 }
 

@@ -29,41 +29,68 @@
       </div>
     </section>
 
-    <!-- 搜索表单控制日志类别和关键词，日志列表显示查询结果。 -->
-    <section class="logs-section" aria-label="日志查询">
-      <form class="filters" role="search" @submit.prevent="loadLogs">
-        <label>
-          <span>日志类型</span>
-          <select v-model="type">
-            <option value="combined">综合日志</option>
-            <option value="error">错误日志</option>
-            <option value="access">访问日志</option>
-          </select>
-        </label>
-        <label class="keyword-field">
-          <span>关键词</span>
-          <input v-model="keywordDraft" type="search" placeholder="输入关键词筛选" />
-        </label>
-        <button class="back-link query-button" type="submit" :disabled="loading">查询</button>
-      </form>
+    <section class="cms-panel" aria-label="日志查询">
+      <div class="cms-panel-body">
+        <form class="cms-toolbar" role="search" @submit.prevent="applyFilters">
+          <div class="cms-filters">
+            <select v-model="type" class="cms-select" aria-label="日志类型">
+              <option value="combined">综合日志 (combined)</option>
+              <option value="error">错误日志 (error)</option>
+              <option value="access">访问日志 (access)</option>
+            </select>
+            <input
+              v-model="keywordDraft"
+              type="search"
+              class="cms-input"
+              style="min-width: 200px; flex: 1; max-width: 320px"
+              placeholder="输入关键词检索日志"
+            />
+            <label class="filter-field">
+              <span>开始日期</span>
+              <input v-model="fromDraft" type="date" class="cms-input" aria-label="开始日期" />
+            </label>
+            <label class="filter-field">
+              <span>结束日期</span>
+              <input v-model="toDraft" type="date" class="cms-input" aria-label="结束日期" />
+            </label>
+            <select
+              v-if="type !== 'access'"
+              v-model="levelDraft"
+              class="cms-select"
+              aria-label="日志级别"
+            >
+              <option value="">全部级别</option>
+              <option value="ERROR">错误 (ERROR)</option>
+              <option value="WARN">警告 (WARN)</option>
+              <option value="INFO">信息 (INFO)</option>
+              <option value="HTTP">HTTP</option>
+              <option value="DEBUG">调试 (DEBUG)</option>
+            </select>
+            <button type="submit" class="cms-btn cms-btn-primary" :disabled="loading">
+              {{ loading ? '查询中…' : '查询日志' }}
+            </button>
+          </div>
+          <span class="cms-hint">显示 {{ logs.length }} 行日志</span>
+        </form>
 
         <div class="log-terminal" aria-live="polite">
           <div v-if="loading" class="log-empty">正在读取日志文件…</div>
           <div v-else-if="logs.length === 0" class="log-empty">暂无匹配的日志内容</div>
           <pre v-for="(line, index) in logs" v-else :key="`${index}-${line.slice(0, 24)}`" class="log-line">{{ line }}</pre>
         </div>
-      </div>
-      <div class="log-list-footer">
-        <span>当前扫描最近 {{ linesRequested }} 行，最多可查看 1000 行</span>
-        <button
-          v-if="hasMore"
-          class="back-link query-button"
-          type="button"
-          :disabled="loading"
-          @click="loadMore"
-        >
-          {{ loading ? '加载中…' : '加载更早日志' }}
-        </button>
+
+        <div class="log-list-footer">
+          <span>当前扫描最近 {{ linesRequested }} 行，最多可查看 1000 行</span>
+          <button
+            v-if="hasMore && linesRequested < 1000"
+            type="button"
+            class="cms-btn cms-btn-sm"
+            :disabled="loading"
+            @click="loadMore"
+          >
+            {{ loading ? '加载中…' : '加载更早日志' }}
+          </button>
+        </div>
       </div>
     </section>
   </AdminLayout>
@@ -89,6 +116,8 @@ const level = ref('')
 const logs = ref<string[]>([])
 const loading = ref(false)
 const errorMessage = ref('')
+const linesRequested = ref(100)
+const hasMore = ref(false)
 // 清理操作为破坏性动作，只对 admin 展示。
 const isAdmin = computed(() => user.value?.role === 'admin')
 const daysToKeep = ref(30)
@@ -118,7 +147,21 @@ async function cleanOldLogs() {
   }
 }
 
-// 读取最近 100 行；有关键词时由 API 函数改用搜索接口。
+// 提交筛选时从最近 100 行重新扫描；加载更多逐步扩展到最多 1000 行。
+function applyFilters() {
+  if (fromDraft.value && toDraft.value && fromDraft.value > toDraft.value) {
+    errorMessage.value = '开始日期不能晚于结束日期'
+    return
+  }
+  keyword.value = keywordDraft.value.trim()
+  from.value = fromDraft.value
+  to.value = toDraft.value
+  level.value = type.value === 'access' ? '' : levelDraft.value
+  if (type.value === 'access') levelDraft.value = ''
+  linesRequested.value = 100
+  loadLogs()
+}
+
 async function loadLogs() {
   loading.value = true
   errorMessage.value = ''
@@ -141,7 +184,7 @@ async function loadLogs() {
 }
 
 function loadMore() {
-  if (loading.value || !hasMore.value) return
+  if (loading.value || !hasMore.value || linesRequested.value >= 1000) return
   linesRequested.value = Math.min(linesRequested.value + 100, 1000)
   loadLogs()
 }
@@ -160,9 +203,8 @@ onMounted(loadLogs)
 
 .maintenance-controls {
   display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  margin: 28px 0 18px;
+  align-items: center;
+  gap: 10px;
 }
 
 .inline-label {
@@ -172,6 +214,19 @@ onMounted(loadLogs)
   font-size: 13px;
   font-weight: 600;
   color: #334155;
+}
+
+.filter-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.filter-field .cms-input {
+  width: 138px;
 }
 
 .log-terminal {
@@ -199,113 +254,21 @@ onMounted(loadLogs)
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
-.log-line:last-child {
-  border-bottom: 0;
+.log-line:hover {
+  background: rgba(148, 163, 184, 0.12);
 }
 
-.list-message {
-  margin: 0;
-  padding: 28px;
-  color: #64776e;
-  text-align: center;
-}
-
-.error-message {
-  color: #a33b32;
-}
-
-.text-button {
-  border: 0;
-  background: transparent;
-  color: #205e4d;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.maintenance {
+.log-list-footer {
   display: flex;
-  align-items: flex-end;
-  gap: 14px;
-  margin: 0 0 16px;
-  padding: 14px 16px;
-  border: 1px solid #e5d4ce;
-  border-radius: 8px;
-  background: #fffaf8;
-}
-
-.maintenance-text {
-  display: grid;
-  flex: 1;
-  gap: 4px;
-  color: #64776e;
-  font-size: 13px;
-}
-
-.maintenance-text strong {
-  color: #20312c;
-  font-size: 14px;
-}
-
-.days-field {
-  display: grid;
-  gap: 6px;
-  color: #64776e;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.days-field input {
-  width: 96px;
-  min-height: 40px;
-  padding: 8px 10px;
-  border: 1px solid #cbd9d1;
-  border-radius: 6px;
-  background: #fff;
-  color: #20312c;
-  font: inherit;
-}
-
-.danger-button {
-  min-height: 40px;
-  padding: 9px 14px;
-  border: 1px solid #e2b8ae;
-  border-radius: 6px;
-  background: #fff;
-  color: #ad493b;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.danger-button:hover:not(:disabled) {
-  background: #fff0ed;
-}
-
-.danger-button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.clean-message {
-  margin: 0 0 14px;
-  color: #287451;
-  font-size: 14px;
-}
-
-@media (max-width: 640px) {
-  .admin-heading,
-  .filters,
-  .maintenance {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .heading-actions {
-    justify-content: flex-start;
-  }
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: #64748b;
+  flex-wrap: wrap;
 }
 </style>

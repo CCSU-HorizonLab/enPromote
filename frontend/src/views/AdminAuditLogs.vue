@@ -1,43 +1,43 @@
 <template>
-  <main class="admin-page">
-    <section class="admin-heading">
-      <div>
-        <p class="eyebrow">WORDWISE / ADMINISTRATION</p>
-        <h1>审计日志</h1>
-        <p class="intro">查看管理端的账号状态变更、日志清理等敏感操作记录。</p>
-      </div>
-      <div class="heading-actions">
-        <router-link class="back-link" to="/admin">用户管理</router-link>
-        <router-link class="back-link" to="/admin/logs">系统日志</router-link>
-        <router-link class="back-link" to="/admin/ai-config">AI 配置</router-link>
-      </div>
-    </section>
+  <AdminLayout title="管理审计日志" subtitle="追踪管理员的用户增删改、CMS 内容发布、AI 配置变更与日志清理操作记录">
+    <div v-if="errorMessage" class="cms-alert cms-alert-error" role="alert">
+      <span>{{ errorMessage }}</span>
+      <button type="button" class="cms-btn cms-btn-sm" @click="loadLogs">重试</button>
+    </div>
 
-    <!-- 筛选条件：动作、操作人和时间范围，提交后从第一页重新查询。 -->
-    <form class="filters" role="search" @submit.prevent="applyFilters">
-      <label>
-        <span>动作</span>
-        <select v-model="actionDraft">
-          <option value="">全部动作</option>
-          <option v-for="item in actionOptions" :key="item.value" :value="item.value">
-            {{ item.label }}
-          </option>
-        </select>
-      </label>
-      <label class="operator-field">
-        <span>操作人</span>
-        <input v-model="operatorDraft" type="search" placeholder="用户名，支持模糊匹配" />
-      </label>
-      <label>
-        <span>开始日期</span>
-        <input v-model="fromDraft" type="date" />
-      </label>
-      <label>
-        <span>结束日期</span>
-        <input v-model="toDraft" type="date" />
-      </label>
-      <button class="search-button" type="submit" :disabled="loading">查询</button>
-    </form>
+    <section class="cms-panel">
+      <div class="cms-panel-body">
+        <form class="cms-toolbar" role="search" @submit.prevent="applyFilters">
+          <div class="cms-filters">
+            <select v-model="actionDraft" class="cms-select" aria-label="审计动作">
+              <option value="">全部操作动作</option>
+              <option v-for="item in actionOptions" :key="item.value" :value="item.value">
+                {{ item.label }}
+              </option>
+            </select>
+            <input
+              v-model="operatorDraft"
+              type="search"
+              class="cms-input"
+              placeholder="操作人用户名（模糊匹配）"
+            />
+            <input
+              v-model="targetIdDraft"
+              type="search"
+              class="cms-input"
+              style="min-width: 160px"
+              placeholder="目标 ID（精确匹配）"
+              aria-label="目标 ID"
+            />
+            <input v-model="fromDraft" type="date" class="cms-input" aria-label="开始日期" />
+            <input v-model="toDraft" type="date" class="cms-input" aria-label="结束日期" />
+            <button type="submit" class="cms-btn cms-btn-primary" :disabled="loading">
+              {{ loading ? '查询中…' : '查询' }}
+            </button>
+            <button type="button" class="cms-btn" :disabled="loading" @click="resetFilters">重置</button>
+          </div>
+          <span class="cms-hint">共 {{ pagination.total }} 条记录</span>
+        </form>
 
         <div class="cms-table-wrap">
           <table class="cms-table">
@@ -176,6 +176,7 @@ function applyFilters() {
 function resetFilters() {
   actionDraft.value = ''
   operatorDraft.value = ''
+  targetIdDraft.value = ''
   fromDraft.value = ''
   toDraft.value = ''
   applyFilters()
@@ -270,155 +271,6 @@ onMounted(loadLogs)
 </script>
 
 <style scoped>
-.admin-page {
-  width: min(1180px, calc(100% - 40px));
-  min-height: calc(100vh - 72px);
-  margin: 0 auto;
-  padding: 48px 0 72px;
-  color: #20312c;
-}
-
-.admin-heading,
-.heading-actions {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 16px;
-}
-
-.admin-heading {
-  padding-bottom: 28px;
-  border-bottom: 1px solid #dce6df;
-}
-
-.heading-actions {
-  flex: 0 0 auto;
-}
-
-.eyebrow {
-  margin: 0;
-  color: #64776e;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-h1 {
-  margin: 10px 0 8px;
-  font-size: 34px;
-  line-height: 1.15;
-}
-
-.intro {
-  margin: 0;
-  color: #64776e;
-  line-height: 1.65;
-}
-
-.back-link,
-.search-button {
-  flex: 0 0 auto;
-  padding: 10px 14px;
-  border: 1px solid #cbd9d1;
-  border-radius: 6px;
-  background: #fff;
-  color: #205e4d;
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.back-link:hover,
-.search-button:hover:not(:disabled) {
-  background: #eaf3ed;
-}
-
-.search-button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-.filters {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 14px;
-  margin: 28px 0 18px;
-}
-
-.filters label {
-  display: grid;
-  gap: 6px;
-  color: #64776e;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.filters select,
-.filters input {
-  min-height: 40px;
-  padding: 8px 10px;
-  border: 1px solid #cbd9d1;
-  border-radius: 6px;
-  background: #fff;
-  color: #20312c;
-  font: inherit;
-}
-
-.operator-field {
-  flex: 1;
-  min-width: 180px;
-}
-
-.error-message {
-  margin: 0 0 12px;
-  color: #ad493b;
-  font-size: 14px;
-}
-
-.text-button {
-  padding: 4px 6px;
-  border: 0;
-  background: transparent;
-  color: #205e4d;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.table-scroll {
-  overflow-x: auto;
-  border: 1px solid #dce6df;
-  border-radius: 8px;
-  background: #fff;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-  white-space: nowrap;
-}
-
-th,
-td {
-  padding: 13px 16px;
-  border-bottom: 1px solid #edf1ee;
-  font-size: 13px;
-}
-
-th {
-  background: #f3f7f3;
-  color: #64776e;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-tbody tr:last-child td {
-  border-bottom: 0;
-}
-
 .detail-cell {
   max-width: 340px;
   font-size: 12.5px;
